@@ -1,0 +1,315 @@
+package com.local.qingyuime.model;
+
+import android.content.Context;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/** Download, extract, validate and delete optional on-device model files. */
+public final class ModelStore {
+    public interface Progress {
+        void onProgress(String stage, int percent, long downloaded, long total);
+    }
+
+    private static final String BASE_DIR = "model_store";
+    private static final String VOICE_DIR = "voice";
+    private static final String TRANSLATION_DIR = "translation";
+    private static final String DOWNLOAD_DIR = "downloads";
+    private static final String COMPLETE = ".complete";
+
+    private ModelStore() {
+    }
+
+    public static File baseDir(Context context) {
+        return new File(context.getApplicationContext().getFilesDir(), BASE_DIR);
+    }
+
+    public static File voiceDir(Context context, OfflineModel model) {
+        return new File(new File(baseDir(context), VOICE_DIR), model.id);
+    }
+
+    public static File translationDir(Context context, OfflineModel model) {
+        return new File(new File(baseDir(context), TRANSLATION_DIR), model.id);
+    }
+
+    public static File modelDir(Context context, OfflineModel model) {
+        if (model.kind == OfflineModel.Kind.VOICE) return voiceDir(context, model);
+        return translationDir(context, model);
+    }
+
+    public static boolean isInstalled(Context context, OfflineModel model) {
+        if (model.bundled) return true;
+        File dir = modelDir(context, model);
+        return new File(dir, COMPLETE).isFile();
+    }
+
+    public static void delete(Context context, OfflineModel model) {
+        if (model == null || model.bundled) return;
+        deleteRecursively(modelDir(context, model));
+    }
+
+    public static void install(Context context, OfflineModel model, Progress progress)
+            throws IOException {
+        if (model == null) throw new IOException("模型不存在");
+        if (model.bundled) return;
+        if (model.kind == OfflineModel.Kind.VOICE) {
+            installVoice(context, model, progress);
+        } else {
+            installTranslation(context, model, progress);
+        }
+    }
+
+    private static void installVoice(Context context, OfflineModel model, Progress progress)
+            throws IOException {
+        File downloads = new File(baseDir(context), DOWNLOAD_DIR);
+        ensureDir(downloads);
+        File zip = new File(downloads, model.id + ".zip.part");
+        downloadWithFallback(new String[]{model.zipUrl, model.zipFallbackUrl},
+                zip, 0L, model.bytes, "下载", progress);
+        if (progress != null) progress.onProgress("解压", 100, model.bytes, model.bytes);
+        File target = voiceDir(context, model);
+        File tmp = new File(new File(baseDir(context), VOICE_DIR), model.id + ".tmp");
+        deleteRecursively(tmp);
+        deleteRecursively(target);
+        ensureDir(tmp);
+        try {
+            extractVoiceZip(zip, tmp);
+            writeComplete(tmp);
+            moveDir(tmp, target);
+        } finally {
+            deleteRecursively(tmp);
+            zip.delete();
+        }
+    }
+
+    private static void installTranslation(Context context, OfflineModel model, Progress progress)
+            throws IOException {
+        File downloads = new File(baseDir(context), DOWNLOAD_DIR);
+        ensureDir(downloads);
+        File tmp = new File(downloads, model.id + ".tmp");
+        deleteRecursively(tmp);
+        ensureDir(tmp);
+        long total = Math.max(1L, model.bytes);
+        long downloaded = 0L;
+        try {
+            for (OfflineModel.FileSpec spec : model.files) {
+                File dest = new File(tmp, spec.relativePath);
+                ensureDir(dest.getParentFile());
+                downloadWithFallback(new String[]{spec.url, spec.fallbackUrl},
+                        dest, downloaded, total, "下载", progress);
+                downloaded += Math.max(1L, spec.bytes);
+                if (progress != null) {
+                    int pct = (int) Math.min(100L, downloaded * 100L / total);
+                    progress.onProgress("下载", pct, downloaded, total);
+                }
+            }
+            writeComplete(tmp);
+            File target = translationDir(context, model);
+            deleteRecursively(target);
+            moveDir(tmp, target);
+        } finally {
+            deleteRecursively(tmp);
+        }
+    }
+
+    private static void downloadWithFallback(String[] urls, File dest,
+                                             long baseDownloaded, long total,
+                                             String stage, Progress progress)
+            throws IOException {
+        IOException last = null;
+        for (String url : urls) {
+            if (url == null || url.isEmpty()) continue;
+            try {
+                File parent = dest.getParentFile();
+                if (parent != null) ensureDir(parent);
+                downloadOne(url, dest, baseDownloaded, total, stage, progress);
+                return;
+            } catch (IOException e) {
+                last = e;
+                dest.delete();
+            }
+        }
+        throw last == null ? new IOException("下载地址为空") : last;
+    }
+
+    private static void downloadOne(String urlText, File dest,
+                                    long baseDownloaded, long total,
+                                    String stage, Progress progress) throws IOException {
+        HttpURLConnection connection = null;
+        try {
+            connection = openFollowingRedirects(urlText);
+            int code = connection.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw new IOException("HTTP " + code + "：" + urlText);
+            }
+            long contentLength = connection.getContentLengthLong();
+            long knownTotal = contentLength > 0 ? contentLength : Math.max(0L, total - baseDownloaded);
+            long before = 0L;
+            byte[] buffer = new byte[64 * 1024];
+            try (InputStream in = new BufferedInputStream(connection.getInputStream());
+                 OutputStream out = new BufferedOutputStream(new FileOutputStream(dest))) {
+                int n;
+                long lastReport = 0L;
+                while ((n = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, n);
+                    before += n;
+                    long now = System.currentTimeMillis();
+                    if (now - lastReport >= 250L) {
+                        lastReport = now;
+                        if (progress != null) {
+                            long done = baseDownloaded + before;
+                            int pct = total > 0 ? (int) Math.min(100L, done * 100L / total) : -1;
+                            progress.onProgress(stage, pct, done, total);
+                        }
+                    }
+                }
+            }
+            if (progress != null) {
+                long done = baseDownloaded + before;
+                int pct = total > 0 ? (int) Math.min(100L, done * 100L / total) : 100;
+                progress.onProgress(stage, pct, done, total);
+            }
+            if (knownTotal > 0 && before < knownTotal && connection.getContentLengthLong() > 0) {
+                throw new IOException("下载不完整：" + before + "/" + knownTotal + " 字节");
+            }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static HttpURLConnection openFollowingRedirects(String urlText) throws IOException {
+        String current = urlText;
+        for (int i = 0; i < 6; i++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(current).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(60000);
+            c.setRequestProperty("User-Agent", "QingYuIME/3.12.2");
+            c.setRequestProperty("Accept-Encoding", "identity");
+            int code = c.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307 || code == 308) {
+                String location = c.getHeaderField("Location");
+                c.disconnect();
+                if (location == null || location.isEmpty()) throw new IOException("重定向缺少地址");
+                current = new URL(new URL(current), location).toString();
+                continue;
+            }
+            return c;
+        }
+        throw new IOException("重定向次数过多");
+    }
+
+    private static void extractVoiceZip(File zip, File target) throws IOException {
+        String stripPrefix = null;
+        ZipInputStream in = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip)));
+        try {
+            ZipEntry entry;
+            boolean first = true;
+            byte[] buffer = new byte[64 * 1024];
+            while ((entry = in.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (first) {
+                    first = false;
+                    int slash = name.indexOf('/');
+                    if (slash > 0) stripPrefix = name.substring(0, slash + 1);
+                }
+                if (stripPrefix != null && name.startsWith(stripPrefix)) {
+                    name = name.substring(stripPrefix.length());
+                }
+                name = name.replace('\\', '/');
+                if (name.isEmpty() || name.startsWith("__MACOSX/")
+                        || name.equals(".DS_Store")) {
+                    continue;
+                }
+                File outFile = new File(target, name);
+                String canonicalTarget = target.getCanonicalPath();
+                String canonicalOut = outFile.getCanonicalPath();
+                if (!canonicalOut.startsWith(canonicalTarget + File.separator)) {
+                    throw new IOException("压缩包路径不安全：" + entry.getName());
+                }
+                if (entry.isDirectory()) {
+                    ensureDir(outFile);
+                } else {
+                    ensureDir(outFile.getParentFile());
+                    try (OutputStream out = new BufferedOutputStream(
+                            new FileOutputStream(outFile))) {
+                        int n;
+                        while ((n = in.read(buffer)) != -1) {
+                            out.write(buffer, 0, n);
+                        }
+                    }
+                }
+            }
+        } finally {
+            in.close();
+        }
+    }
+
+    private static void writeComplete(File dir) throws IOException {
+        ensureDir(dir);
+        File marker = new File(dir, COMPLETE);
+        try (FileOutputStream out = new FileOutputStream(marker)) {
+            out.write("ok\n".getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private static void moveDir(File src, File dst) throws IOException {
+        deleteRecursively(dst);
+        if (src.renameTo(dst)) return;
+        // Same filesystem normally supports rename; copy as a fallback.
+        ensureDir(dst);
+        copyDir(src, dst);
+    }
+
+    private static void copyDir(File src, File dst) throws IOException {
+        File[] children = src.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            File target = new File(dst, child.getName());
+            if (child.isDirectory()) {
+                ensureDir(target);
+                copyDir(child, target);
+            } else {
+                try (InputStream in = new FileInputStream(child);
+                     OutputStream out = new FileOutputStream(target)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                }
+            }
+        }
+    }
+
+    private static void ensureDir(File dir) throws IOException {
+        if (dir == null) return;
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+            throw new IOException("无法创建目录：" + dir.getAbsolutePath());
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) deleteRecursively(child);
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+}

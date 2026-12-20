@@ -1,0 +1,21 @@
+package com.local.qingyuime.ime;
+
+/** Assignable functions for the four bottom utility slots. */
+public enum UtilityAction {
+    SWITCH_IME("切换输入模式"),
+    COPY("复制"),
+    PASTE("粘贴"),
+    CLIPBOARD("剪贴板"),
+    HANDWRITING("手写"),
+    CN_QWERTY("26键"),
+    CN_T9("九键"),
+    HIDE_KEYBOARD("收起键盘"),
+    TRANSLATE("翻译"),
+    SETTINGS("设置");
+
+    public final String label;
+
+    UtilityAction(String label) {
+        this.label = label;
+    }
+}

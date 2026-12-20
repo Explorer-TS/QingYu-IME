@@ -1,0 +1,14 @@
+QingYu IME (轻语输入法)
+Copyright 2026 the QingYu IME contributors.
+
+This product is licensed under the Apache License, Version 2.0
+(see LICENSE).
+
+This product includes third-party software and data under their own licenses.
+See app/src/main/assets/licenses/THIRD_PARTY_NOTICES.txt and the license files
+in that directory. Third-party components remain the property of their
+respective authors and are not covered by this project's Apache-2.0 license.
+
+The bundled SenseVoice speech model is downloaded by tools/fetch_sensevoice.py
+and is not stored in this Git repository. Its license is in
+app/src/main/assets/sensevoice/LICENSE.

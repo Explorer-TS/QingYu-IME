@@ -1,0 +1,17 @@
+Opus-MT translation models (downloaded on demand, not bundled in the APK)
+========================================================================
+
+Model source : Helsinki-NLP / OPUS-MT (MarianMT)
+ONNX export  : Xenova/opus-mt-zh-en and Xenova/opus-mt-en-zh on Hugging Face
+License      : Creative Commons Attribution 4.0 International (CC BY 4.0)
+               https://creativecommons.org/licenses/by/4.0/
+
+Attribution: the translation models are derived from the OPUS-MT project
+(https://github.com/Helsinki-NLP/Opus-MT) and were converted to ONNX by
+the Xenova project. The models are downloaded by the user on demand from
+the configured mirror; they are not part of the base APK.
+
+The Java inference code in this app is a port of the MIT-licensed
+m2m100-translate project by podman (see OpusMT-Translate-MIT.txt), which
+in turn credits nwdxlgzs/M2M100_418M_ONNX_Java_AndroidCoreCode for its
+inference-loop design. It runs with ONNX Runtime (MIT).

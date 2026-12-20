@@ -1,0 +1,40 @@
+# Build output and packaged binaries (publish APKs as GitHub Release assets)
+build/
+dist/
+*.apk
+*.idsig
+
+# Local-only reference material and temporary test/download data
+ref/
+tmp/
+
+# Signing secrets
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+signing.properties
+local.properties
+signing.env
+.env
+.env.*
+
+# Large on-demand model; fetch with tools/fetch_sensevoice.py
+app/src/main/assets/sensevoice/*.onnx
+
+# Android Studio / IDE / Python / OS metadata
+.gradle/
+.idea/
+*.iml
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Local logs
+*.log

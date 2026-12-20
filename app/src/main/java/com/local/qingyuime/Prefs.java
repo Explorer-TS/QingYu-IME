@@ -1,0 +1,248 @@
+package com.local.qingyuime;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import com.local.qingyuime.ime.UtilityAction;
+
+/** Shared preferences shared by the setup Activity and the IME service. */
+public final class Prefs {
+    public static final String FILE = "qingyu_prefs";
+    public static final String KEY_THEME = "theme_mode";
+    public static final String KEY_HEIGHT = "height_percent";
+    public static final String KEY_LANDSCAPE_HEIGHT = "landscape_height_percent";
+    public static final String KEY_UTILITY_LEFT = "utility_left";
+    public static final String KEY_UTILITY_RIGHT = "utility_right";
+    public static final String[] KEY_UTILITY_SLOTS = {
+            "utility_slot_1", "utility_slot_2", "utility_slot_3", "utility_slot_4"
+    };
+    private static final UtilityAction[] DEFAULT_UTILITY_SLOTS = {
+            UtilityAction.SWITCH_IME, UtilityAction.TRANSLATE,
+            UtilityAction.SETTINGS, UtilityAction.COPY
+    };
+    public static final String KEY_VOICE_LANGUAGE = "voice_language";
+    public static final String KEY_VOICE_TIER = "voice_model_tier";
+
+    public static final String[] VOICE_LANGUAGES = {
+            "跟随键盘", "中文", "English", "自动（中/英）",
+            "한국어", "日本語", "Русский", "Français", "Deutsch", "Español"
+    };
+    public static final String[] VOICE_LANGUAGE_CODES = {
+            "", "zh-CN", "en-US", "auto",
+            "ko-KR", "ja-JP", "ru-RU", "fr-FR", "de-DE", "es-ES"
+    };
+    public static final String[] VOICE_TIER_LABELS = {
+            "小模型", "中模型", "大模型"
+    };
+
+    public static final int THEME_SYSTEM = 0;
+    public static final int THEME_LIGHT = 1;
+    public static final int THEME_DARK = 2;
+
+    public static final int MIN_HEIGHT = 80;
+    public static final int MAX_HEIGHT = 140;
+    public static final int HEIGHT_STEP = 5;
+    public static final int DEFAULT_HEIGHT = 100;
+
+    private Prefs() {
+    }
+
+    public static SharedPreferences shared(Context context) {
+        return context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    public static int getThemeMode(Context context) {
+        int mode = shared(context).getInt(KEY_THEME, THEME_SYSTEM);
+        if (mode < THEME_SYSTEM || mode > THEME_DARK) mode = THEME_SYSTEM;
+        return mode;
+    }
+
+    public static void setThemeMode(Context context, int mode) {
+        if (mode < THEME_SYSTEM || mode > THEME_DARK) return;
+        shared(context).edit().putInt(KEY_THEME, mode).apply();
+    }
+
+    public static boolean isDark(Context context) {
+        int mode = getThemeMode(context);
+        if (mode == THEME_LIGHT) return false;
+        if (mode == THEME_DARK) return true;
+        return UiPalette.isSystemDark(context);
+    }
+
+    public static String themeLabel(Context context) {
+        switch (getThemeMode(context)) {
+            case THEME_LIGHT:
+                return "浅色";
+            case THEME_DARK:
+                return "深色";
+            default:
+                return "跟随系统";
+        }
+    }
+
+    public static int getHeightPercent(Context context) {
+        return getHeightPercent(context, false);
+    }
+
+    public static int getHeightPercent(Context context, boolean landscape) {
+        String key = landscape ? KEY_LANDSCAPE_HEIGHT : KEY_HEIGHT;
+        int value = shared(context).getInt(key, DEFAULT_HEIGHT);
+        if (value < MIN_HEIGHT) value = MIN_HEIGHT;
+        if (value > MAX_HEIGHT) value = MAX_HEIGHT;
+        return value;
+    }
+
+    public static void setHeightPercent(Context context, int percent) {
+        setHeightPercent(context, percent, false);
+    }
+
+    public static void setHeightPercent(Context context, int percent, boolean landscape) {
+        if (percent < MIN_HEIGHT) percent = MIN_HEIGHT;
+        if (percent > MAX_HEIGHT) percent = MAX_HEIGHT;
+        shared(context).edit()
+                .putInt(landscape ? KEY_LANDSCAPE_HEIGHT : KEY_HEIGHT, percent)
+                .apply();
+    }
+
+    public static UtilityAction getUtilityAction(Context context, String key,
+                                                 UtilityAction fallback) {
+        String name = shared(context).getString(key, fallback.name());
+        try {
+            return UtilityAction.valueOf(name);
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    public static UtilityAction getLeftUtilityAction(Context context) {
+        return getUtilityAction(context, KEY_UTILITY_LEFT, UtilityAction.SWITCH_IME);
+    }
+
+    public static UtilityAction getRightUtilityAction(Context context) {
+        return getUtilityAction(context, KEY_UTILITY_RIGHT, UtilityAction.COPY);
+    }
+
+    public static void setUtilityAction(Context context, String key, UtilityAction action) {
+        shared(context).edit().putString(key, action.name()).apply();
+    }
+
+    public static void swapUtilityActions(Context context) {
+        UtilityAction left = getLeftUtilityAction(context);
+        UtilityAction right = getRightUtilityAction(context);
+        shared(context).edit()
+                .putString(KEY_UTILITY_LEFT, right.name())
+                .putString(KEY_UTILITY_RIGHT, left.name())
+                .apply();
+    }
+
+    /** Four bottom function slots, ordered left to right around the cursor pad. */
+    public static UtilityAction getUtilitySlot(Context context, int index) {
+        if (index < 0 || index >= KEY_UTILITY_SLOTS.length) return UtilityAction.SWITCH_IME;
+        SharedPreferences sp = shared(context);
+        if (sp.contains(KEY_UTILITY_SLOTS[index])) {
+            return getUtilityAction(context, KEY_UTILITY_SLOTS[index],
+                    DEFAULT_UTILITY_SLOTS[index]);
+        }
+        // Migrate 1.9's configurable corners into slots 1 and 4.
+        if (index == 0) return getLeftUtilityAction(context);
+        if (index == 3) return getRightUtilityAction(context);
+        return DEFAULT_UTILITY_SLOTS[index];
+    }
+
+    public static UtilityAction[] getUtilitySlots(Context context) {
+        UtilityAction[] actions = new UtilityAction[KEY_UTILITY_SLOTS.length];
+        for (int i = 0; i < actions.length; i++) actions[i] = getUtilitySlot(context, i);
+        return actions;
+    }
+
+    public static void setUtilitySlot(Context context, int index, UtilityAction action) {
+        if (index < 0 || index >= KEY_UTILITY_SLOTS.length || action == null) return;
+        setUtilityAction(context, KEY_UTILITY_SLOTS[index], action);
+    }
+
+    public static void resetUtilitySlots(Context context) {
+        SharedPreferences.Editor e = shared(context).edit();
+        for (int i = 0; i < DEFAULT_UTILITY_SLOTS.length; i++) {
+            e.putString(KEY_UTILITY_SLOTS[i], DEFAULT_UTILITY_SLOTS[i].name());
+        }
+        e.apply();
+    }
+
+    public static int getVoiceLanguageIndex(Context context) {
+        int value = shared(context).getInt(KEY_VOICE_LANGUAGE, 0);
+        if (value < 0 || value >= VOICE_LANGUAGES.length) value = 0;
+        return value;
+    }
+
+    public static void setVoiceLanguageIndex(Context context, int index) {
+        if (index < 0 || index >= VOICE_LANGUAGES.length) return;
+        shared(context).edit().putInt(KEY_VOICE_LANGUAGE, index).apply();
+    }
+
+    public static String voiceLanguageCode(Context context, boolean englishMode) {
+        int index = getVoiceLanguageIndex(context);
+        if (index == 0) return englishMode ? "en-US" : "zh-CN";
+        return VOICE_LANGUAGE_CODES[index];
+    }
+
+    /**
+     * Language tag used by the per-language Vosk models. Follow-keyboard and
+     * automatic Chinese/English follow the current keyboard language.
+     */
+    public static String voiceLanguageTag(Context context, boolean englishMode) {
+        int index = getVoiceLanguageIndex(context);
+        switch (index) {
+            case 0:
+            case 3:
+                return englishMode ? "en" : "zh";
+            case 1:
+                return "zh";
+            case 2:
+                return "en";
+            case 4:
+                return "ko";
+            case 5:
+                return "ja";
+            case 6:
+                return "ru";
+            case 7:
+                return "fr";
+            case 8:
+                return "de";
+            case 9:
+                return "es";
+            default:
+                return "zh";
+        }
+    }
+
+    public static boolean isAutoVoiceLanguage(Context context) {
+        return getVoiceLanguageIndex(context) == 3;
+    }
+
+    /** 0 = small, 1 = medium (default, bundled), 2 = large. */
+    public static int getVoiceTierIndex(Context context) {
+        int value = shared(context).getInt(KEY_VOICE_TIER, 1);
+        if (value < 0 || value >= VOICE_TIER_LABELS.length) value = 1;
+        return value;
+    }
+
+    public static void setVoiceTierIndex(Context context, int index) {
+        if (index < 0 || index >= VOICE_TIER_LABELS.length) return;
+        shared(context).edit().putInt(KEY_VOICE_TIER, index).apply();
+    }
+
+    /**
+     * Language hint for the offline SenseVoice model. "auto" lets the model
+     * identify Chinese/English/Japanese/Korean itself; explicit choices constrain it.
+     */
+    public static String voiceRecognitionHint(Context context, boolean englishMode) {
+        int index = getVoiceLanguageIndex(context);
+        if (index == 0) return englishMode ? "en" : "zh";
+        if (index == 1) return "zh";
+        if (index == 2) return "en";
+        if (index == 4) return "ko";
+        if (index == 5) return "ja";
+        return "auto";
+    }
+}

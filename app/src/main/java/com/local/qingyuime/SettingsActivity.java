@@ -1,0 +1,758 @@
+package com.local.qingyuime;
+
+import android.app.Activity;
+import android.Manifest;
+import android.app.AlertDialog;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.InputType;
+import android.text.method.LinkMovementMethod;
+import android.text.util.Linkify;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.local.qingyuime.ime.UtilityAction;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Setup + test + keyboard appearance settings. The keyboard itself lives in
+ * ImeService; this Activity only writes preferences and helps the user enable
+ * and select the input method.
+ */
+public final class SettingsActivity extends Activity {
+    private UiPalette p;
+    private TextView statusView;
+    private TextView statusDetail;
+    private EditText testInput;
+    private EditText testInputLandscape;
+    private TextView themeValue;
+    private TextView heightValue;
+    private SeekBar heightSeek;
+    private TextView landscapeHeightValue;
+    private SeekBar landscapeHeightSeek;
+    private final TextView[] utilitySlotValues = new TextView[4];
+    private TextView voiceValue;
+    private TextView voiceTierValue;
+    private TextView micValue;
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        final boolean dark = Prefs.isDark(this);
+        setTheme(dark ? android.R.style.Theme_DeviceDefault_NoActionBar
+                : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        p = UiPalette.of(dark);
+        super.onCreate(savedInstanceState);
+        applySystemBars();
+        getWindow().setBackgroundDrawable(new ColorDrawable(p.windowBg));
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        buildUi();
+    }
+
+    private void applySystemBars() {
+        Window window = getWindow();
+        window.setStatusBarColor(p.windowBg);
+        window.setNavigationBarColor(p.windowBg);
+        View decor = window.getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        if (p.dark) {
+            flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+        } else {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+        }
+        decor.setSystemUiVisibility(flags);
+    }
+
+    private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(p.windowBg);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(22), dp(18), dp(24));
+        scroll.addView(root, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        setContentView(scroll);
+
+        TextView title = new TextView(this);
+        title.setText("轻语输入法");
+        title.setTextSize(28f);
+        title.setTextColor(p.text);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        root.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("中文输入法");
+        subtitle.setTextSize(13f);
+        subtitle.setTextColor(p.subText);
+        subtitle.setPadding(0, dp(4), 0, dp(16));
+        root.addView(subtitle);
+
+        // ---- status card ----
+        LinearLayout statusCard = card();
+        statusView = new TextView(this);
+        statusView.setText("正在检查输入法状态…");
+        statusView.setTextSize(17f);
+        statusView.setTextColor(p.text);
+        statusView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        statusCard.addView(statusView);
+        statusDetail = new TextView(this);
+        statusDetail.setTextSize(13f);
+        statusDetail.setTextColor(p.subText);
+        statusDetail.setPadding(0, dp(6), 0, 0);
+        statusDetail.setLineSpacing(0, 1.15f);
+        statusCard.addView(statusDetail);
+        root.addView(statusCard, cardParams());
+
+        // ---- setup buttons ----
+        Button enable = makeButton("① 启用轻语输入法", true);
+        enable.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+            } catch (Throwable t) {
+                toast("无法打开输入法设置：" + t.getClass().getSimpleName());
+            }
+        });
+        root.addView(enable, buttonParams());
+
+        Button pick = makeButton("② 选择当前输入法", false);
+        pick.setOnClickListener(v -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showInputMethodPicker();
+        });
+        root.addView(pick, buttonParams());
+        TextView stepNote = new TextView(this);
+        stepNote.setText("在系统列表中勾选「轻语输入法」，然后选择它。完成后回到本页即可看到状态更新。");
+        stepNote.setTextSize(12f);
+        stepNote.setTextColor(p.subText);
+        stepNote.setPadding(dp(4), 0, dp(4), dp(14));
+        root.addView(stepNote);
+
+        // ---- appearance + keyboard settings card ----
+        LinearLayout settingsCard = card();
+        addHeading(settingsCard, "外观与键盘");
+
+        themeValue = valueView();
+        addSettingRow(settingsCard, "外观模式", themeValue, this::chooseThemeMode);
+
+        heightValue = valueView();
+        addSettingRow(settingsCard, "竖屏键盘高度", heightValue, null);
+        heightSeek = new SeekBar(this);
+        heightSeek.setMax((Prefs.MAX_HEIGHT - Prefs.MIN_HEIGHT) / Prefs.HEIGHT_STEP);
+        heightSeek.setProgress((Prefs.getHeightPercent(this, false) - Prefs.MIN_HEIGHT)
+                / Prefs.HEIGHT_STEP);
+        heightSeek.setProgressTintList(ColorStateList.valueOf(p.accent));
+        heightSeek.setThumbTintList(ColorStateList.valueOf(p.accent));
+        heightSeek.setProgressBackgroundTintList(ColorStateList.valueOf(p.divider));
+        heightSeek.setContentDescription("竖屏键盘高度");
+        heightSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int percent = Prefs.MIN_HEIGHT + progress * Prefs.HEIGHT_STEP;
+                heightValue.setText(percent + "%");
+                Prefs.setHeightPercent(SettingsActivity.this, percent, false);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+        settingsCard.addView(heightSeek, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        landscapeHeightValue = valueView();
+        addSettingRow(settingsCard, "横屏键盘高度", landscapeHeightValue, null);
+        landscapeHeightSeek = new SeekBar(this);
+        landscapeHeightSeek.setMax((Prefs.MAX_HEIGHT - Prefs.MIN_HEIGHT) / Prefs.HEIGHT_STEP);
+        landscapeHeightSeek.setProgress((Prefs.getHeightPercent(this, true) - Prefs.MIN_HEIGHT)
+                / Prefs.HEIGHT_STEP);
+        landscapeHeightSeek.setProgressTintList(ColorStateList.valueOf(p.accent));
+        landscapeHeightSeek.setThumbTintList(ColorStateList.valueOf(p.accent));
+        landscapeHeightSeek.setProgressBackgroundTintList(ColorStateList.valueOf(p.divider));
+        landscapeHeightSeek.setContentDescription("横屏键盘高度");
+        landscapeHeightSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int percent = Prefs.MIN_HEIGHT + progress * Prefs.HEIGHT_STEP;
+                landscapeHeightValue.setText(percent + "%");
+                Prefs.setHeightPercent(SettingsActivity.this, percent, true);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+        settingsCard.addView(landscapeHeightSeek, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView heightNote = new TextView(this);
+        heightNote.setText("竖屏和横屏各自保存，范围 80% – 140%，互不影响；点下方「键盘高度预览」可切换方向实时查看。");
+        heightNote.setTextSize(11.5f);
+        heightNote.setTextColor(p.subText);
+        heightNote.setPadding(dp(4), 0, dp(4), dp(8));
+        settingsCard.addView(heightNote);
+        TextView heightPreviewValue = valueView();
+        heightPreviewValue.setText("打开预览");
+        addSettingRow(settingsCard, "键盘高度预览", heightPreviewValue,
+                this::openKeyboardPreview);
+        addDivider(settingsCard);
+
+        micValue = valueView();
+        addSettingRow(settingsCard, "麦克风权限", micValue, this::requestMicPermission);
+        voiceValue = valueView();
+        addSettingRow(settingsCard, "语音识别语言", voiceValue, this::chooseVoiceLanguage);
+        voiceTierValue = valueView();
+        addSettingRow(settingsCard, "语音模型档位", voiceTierValue, this::chooseVoiceTier);
+        TextView modelsValue = valueView();
+        modelsValue.setText("下载 / 删除");
+        addSettingRow(settingsCard, "语音与翻译模型", modelsValue, this::openModelManager);
+        TextView voiceNote = new TextView(this);
+        voiceNote.setText("长按空格开始语音、松手结束；单击空格仍是空格。默认只内置 SenseVoice 多语言中模型（中文/English/日本語/한국어 共用一个高精度模型，不调用系统语音服务）；中档的 Русский/Français/Deutsch/Español 使用轻量 Vosk 模型，需在「语音与翻译模型」里按需下载；小模型和大模型也按需下载。录音会先自动增益再识别，说话时识别文字会实时显示在输入框；首次使用需允许麦克风权限。");
+        voiceNote.setTextSize(11.5f);
+        voiceNote.setTextColor(p.subText);
+        voiceNote.setPadding(dp(4), 0, dp(4), dp(8));
+        settingsCard.addView(voiceNote);
+        addDivider(settingsCard);
+
+        String[] slotTitles = {
+                "功能键 1（滑动区左侧）", "功能键 2（滑动区左侧）",
+                "功能键 3（滑动区右侧）", "功能键 4（滑动区右侧）"
+        };
+        for (int i = 0; i < 4; i++) {
+            final int slot = i;
+            utilitySlotValues[i] = valueView();
+            addSettingRow(settingsCard, slotTitles[i], utilitySlotValues[i],
+                    () -> chooseUtilityAction(slot));
+        }
+
+        Button resetSlots = makeButton("恢复默认底部功能键", false);
+        resetSlots.setOnClickListener(v -> {
+            Prefs.resetUtilitySlots(this);
+            refreshSettingValues();
+        });
+        LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        resetLp.topMargin = dp(6);
+        resetLp.bottomMargin = dp(8);
+        settingsCard.addView(resetSlots, resetLp);
+
+        TextView keyNote = new TextView(this);
+        keyNote.setText("四个功能键都能单独选功能，任意功能都可以放到任意位置；中间滑动区固定在 2、3 号键之间。默认：1 切换输入模式、2 翻译、3 设置、4 复制。");
+        keyNote.setTextSize(11.5f);
+        keyNote.setTextColor(p.subText);
+        keyNote.setLineSpacing(dp(1), 1.12f);
+        settingsCard.addView(keyNote);
+        root.addView(settingsCard, cardParams());
+
+        // ---- input test cards: portrait and landscape are separate ----
+        addInputTestCard(root, false);
+        addInputTestCard(root, true);
+
+        // ---- usage guide card ----
+        LinearLayout features = card();
+        addBasicGuide(features);
+        root.addView(features, cardParams());
+
+        // ---- privacy card ----
+        LinearLayout privacy = card();
+        addHeading(privacy, "隐私说明");
+        TextView privacyText = new TextView(this);
+        privacyText.setText("拼音词库、输入记录、个性化词频、自动联想的“前字→后字”频率和手写识别都在本机处理，不联网上传。\n\n"
+                + "只有主动下载语音或翻译模型时才会联网；下载后语音、翻译都在本机离线运行，录音、输入框文字和翻译内容不会发送到服务器。翻译只读取当前输入框内容。\n\n"
+                + "剪贴板历史只保存在内存中，服务销毁后清空。密码/验证码输入框不显示、也不记录自动联想频率。\n\n"
+                + "语音输入需要麦克风权限，录音只在本机识别，应用不会保存录音文件。");
+        privacyText.setTextSize(12.5f);
+        privacyText.setTextColor(p.subText);
+        privacyText.setLineSpacing(dp(2), 1.15f);
+        privacy.addView(privacyText);
+        root.addView(privacy, cardParams());
+
+        // ---- acknowledgements ----
+        LinearLayout thanks = card();
+        addHeading(thanks, "致谢");
+        TextView thanksText = new TextView(this);
+        thanksText.setText("感谢以下开源项目与作者，本项目在实现中借鉴或使用了它们：\n\n"
+                + "• 手写识别\n"
+                + "  Handwritten  https://github.com/Ismantic/Handwritten\n"
+                + "  NCNN  https://github.com/Tencent/ncnn\n"
+                + "• 语音识别\n"
+                + "  sherpa-onnx  https://github.com/k2-fsa/sherpa-onnx\n"
+                + "  SenseVoice  https://github.com/FunAudioLLM/SenseVoice\n"
+                + "  Vosk  https://github.com/alphacep/vosk-api\n"
+                + "  JNA  https://github.com/java-native-access/jna\n"
+                + "• 离线翻译\n"
+                + "  ONNX Runtime  https://github.com/microsoft/onnxruntime\n"
+                + "  Opus-MT  https://github.com/Helsinki-NLP/Opus-MT\n"
+                + "  Xenova  https://huggingface.co/Xenova/opus-mt-zh-en\n"
+                + "  M2M100 Java 示例  https://github.com/nwdxlgzs/M2M100_418M_ONNX_Java_AndroidCoreCode\n"
+                + "• 简繁转换\n"
+                + "  OpenCC  https://github.com/BYVoid/OpenCC\n"
+                + "  OpenCC4J  https://github.com/houbb/opencc4j\n"
+                + "• 词库与纠错\n"
+                + "  jieba  https://github.com/fxsjy/jieba\n"
+                + "  pypinyin  https://github.com/mozillazg/python-pinyin\n"
+                + "  pyspellchecker  https://github.com/barrust/pyspellchecker\n"
+                + "  ECDICT  https://github.com/skywind3000/ECDICT\n"
+                + "  high-frequency-vocabulary  https://github.com/arstgit/high-frequency-vocabulary\n"
+                + "• 运行时\n"
+                + "  Kotlin  https://github.com/JetBrains/kotlin\n\n"
+                + "完整许可证与第三方声明见应用 assets/licenses/ 及项目 README。");
+        thanksText.setTextSize(12.5f);
+        thanksText.setTextColor(p.subText);
+        thanksText.setLineSpacing(dp(2), 1.15f);
+        thanksText.setAutoLinkMask(Linkify.WEB_URLS);
+        thanksText.setMovementMethod(LinkMovementMethod.getInstance());
+        thanks.addView(thanksText);
+        root.addView(thanks, cardParams());
+
+        TextView footer = new TextView(this);
+        String version = appVersionName();
+        footer.setText("轻语输入法\n离线语音、中文纠错、可调四功能键和手写识别都在一个安装包内"
+                + (version.isEmpty() ? "" : "\n版本 " + version));
+        footer.setTextSize(11.5f);
+        footer.setTextColor(p.hintText);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(0, dp(6), 0, 0);
+        root.addView(footer);
+
+        refreshSettingValues();
+    }
+
+    private void addInputTestCard(LinearLayout root, boolean landscape) {
+        LinearLayout testCard = card();
+        TextView testTitle = new TextView(this);
+        testTitle.setText(landscape ? "横屏打字测试" : "竖屏打字测试");
+        testTitle.setTextSize(17f);
+        testTitle.setTextColor(p.text);
+        testTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        testCard.addView(testTitle);
+        TextView testNote = new TextView(this);
+        testNote.setText(landscape
+                ? "把手机横过来后使用这个输入框；竖屏和横屏键盘高度分别保存，互不影响。支持与竖屏相同的输入功能。"
+                : "点「开始测试」或直接点输入框。支持英文、中文 26 键全拼、九键 T9、手写、标点、数字、删除、复制粘贴与输入模式切换。");
+        testNote.setTextSize(12f);
+        testNote.setTextColor(p.subText);
+        testNote.setPadding(0, dp(4), 0, dp(10));
+        testCard.addView(testNote);
+
+        final EditText input = new EditText(this);
+        input.setHint(landscape
+                ? "横屏时点「开始测试」或点这里输入…"
+                : "点「开始测试」或直接点这里输入…");
+        input.setTextSize(18f);
+        input.setTextColor(p.text);
+        input.setHintTextColor(p.subText);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setSingleLine(false);
+        input.setMinLines(3);
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        input.setBackground(rounded(p.inputBg, p.inputStroke, 10f));
+        input.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (landscape) testInputLandscape = input;
+        else testInput = input;
+        testCard.addView(input);
+
+        LinearLayout testButtons = new LinearLayout(this);
+        testButtons.setOrientation(LinearLayout.HORIZONTAL);
+        testButtons.setPadding(0, dp(10), 0, 0);
+        Button start = makeButton("开始测试", true);
+        start.setOnClickListener(v -> {
+            input.requestFocus();
+            if (input.getText() != null) {
+                input.setSelection(input.getText().length());
+            }
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+            if (!isOurImeCurrent()) {
+                toast("当前输入法还不是轻语输入法，请先完成上面两步");
+            }
+        });
+        Button clear = makeButton("清空", false);
+        clear.setOnClickListener(v -> input.setText(""));
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp1.rightMargin = dp(8);
+        testButtons.addView(start, lp1);
+        testButtons.addView(clear, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        testCard.addView(testButtons);
+        root.addView(testCard, cardParams());
+    }
+
+    private void refreshSettingValues() {
+        themeValue.setText(Prefs.themeLabel(this));
+        heightValue.setText(Prefs.getHeightPercent(this, false) + "%");
+        if (heightSeek != null) heightSeek.setProgress((Prefs.getHeightPercent(this, false)
+                - Prefs.MIN_HEIGHT) / Prefs.HEIGHT_STEP);
+        landscapeHeightValue.setText(Prefs.getHeightPercent(this, true) + "%");
+        if (landscapeHeightSeek != null) landscapeHeightSeek.setProgress(
+                (Prefs.getHeightPercent(this, true) - Prefs.MIN_HEIGHT)
+                        / Prefs.HEIGHT_STEP);
+        for (int i = 0; i < 4; i++) {
+            utilitySlotValues[i].setText(Prefs.getUtilitySlot(this, i).label);
+        }
+        voiceValue.setText(Prefs.VOICE_LANGUAGES[Prefs.getVoiceLanguageIndex(this)]);
+        if (voiceTierValue != null) {
+            voiceTierValue.setText(Prefs.VOICE_TIER_LABELS[Prefs.getVoiceTierIndex(this)]);
+        }
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+        micValue.setText(mic ? "已允许" : "未允许");
+    }
+
+    private void openKeyboardPreview() {
+        startActivity(new Intent(this, KeyboardPreviewActivity.class));
+    }
+
+    private void requestMicPermission() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "麦克风权限已允许", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 5101);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        refreshSettingValues();
+        if (requestCode == 5101) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            Toast.makeText(this, granted ? "麦克风权限已允许" : "麦克风权限未允许",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void chooseVoiceLanguage() {
+        int current = Prefs.getVoiceLanguageIndex(this);
+        new AlertDialog.Builder(this)
+                .setTitle("语音识别语言")
+                .setSingleChoiceItems(Prefs.VOICE_LANGUAGES, current, (dialog, which) -> {
+                    Prefs.setVoiceLanguageIndex(this, which);
+                    dialog.dismiss();
+                    refreshSettingValues();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void chooseVoiceTier() {
+        int current = Prefs.getVoiceTierIndex(this);
+        new AlertDialog.Builder(this)
+                .setTitle("语音模型档位")
+                .setSingleChoiceItems(Prefs.VOICE_TIER_LABELS, current, (dialog, which) -> {
+                    Prefs.setVoiceTierIndex(this, which);
+                    dialog.dismiss();
+                    refreshSettingValues();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void openModelManager() {
+        startActivity(new Intent(this, ModelManagerActivity.class));
+    }
+
+    private TextView valueView() {
+        TextView tv = new TextView(this);
+        tv.setTextColor(p.accent);
+        tv.setTextSize(14f);
+        tv.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        tv.setSingleLine(true);
+        return tv;
+    }
+
+    private void addSettingRow(LinearLayout parent, String title, TextView value, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(44));
+        row.setPadding(dp(4), dp(8), dp(4), dp(8));
+        TextView label = new TextView(this);
+        label.setText(title);
+        label.setTextColor(p.text);
+        label.setTextSize(14.5f);
+        row.addView(label, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(value, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (action != null) {
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(v -> action.run());
+        }
+        parent.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (action != null) addDivider(parent);
+    }
+
+    private void addDivider(LinearLayout parent) {
+        View divider = new View(this);
+        divider.setBackgroundColor(p.cardStroke);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+        parent.addView(divider, lp);
+    }
+
+    private void chooseThemeMode() {
+        final int[] modes = {Prefs.THEME_SYSTEM, Prefs.THEME_LIGHT, Prefs.THEME_DARK};
+        final String[] labels = {"跟随系统（浅色/深色自动切换）", "浅色", "深色"};
+        int checked = Prefs.getThemeMode(this);
+        new AlertDialog.Builder(this)
+                .setTitle("外观模式")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.setThemeMode(this, modes[which]);
+                    dialog.dismiss();
+                    recreate();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void chooseUtilityAction(final int slot) {
+        List<UtilityAction> selectable = new ArrayList<>();
+        for (UtilityAction value : UtilityAction.values()) selectable.add(value);
+        final UtilityAction[] values = selectable.toArray(new UtilityAction[0]);
+        String[] labels = new String[values.length];
+        for (int i = 0; i < values.length; i++) labels[i] = values[i].label;
+        UtilityAction current = Prefs.getUtilitySlot(this, slot);
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == current) {
+                checked = i;
+                break;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("底部功能键 " + (slot + 1))
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.setUtilitySlot(this, slot, values[which]);
+                    dialog.dismiss();
+                    refreshSettingValues();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private LinearLayout card() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        card.setBackground(rounded(p.cardBg, p.cardStroke, 14f));
+        return card;
+    }
+
+    private LinearLayout.LayoutParams cardParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        return lp;
+    }
+
+    private Button makeButton(String label, boolean primary) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(15f);
+        button.setTextColor(primary ? p.primaryButtonText : p.buttonText);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setBackground(rounded(primary ? p.primaryButtonBg : p.buttonBg,
+                primary ? p.primaryButtonBg : p.buttonStroke, 12f));
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(46));
+        button.setMinimumHeight(dp(46));
+        button.setPadding(dp(12), dp(8), dp(12), dp(8));
+        button.setStateListAnimator(null);
+        return button;
+    }
+
+    private LinearLayout.LayoutParams buttonParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        return lp;
+    }
+
+    private GradientDrawable rounded(int fill, int stroke, float radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(radiusDp));
+        d.setStroke(Math.max(1, dp(1)), stroke);
+        return d;
+    }
+
+    private void addSubheading(LinearLayout parent, String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(14.5f);
+        tv.setTextColor(p.accent);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setPadding(0, dp(9), 0, dp(4));
+        parent.addView(tv);
+    }
+
+    private void addBasicGuide(LinearLayout parent) {
+        addHeading(parent, "基础使用说明");
+        TextView intro = new TextView(this);
+        intro.setText("启用并设为当前输入法后，在任意输入框都能使用。下面按使用场景说明常用操作。");
+        intro.setTextSize(12.5f);
+        intro.setTextColor(p.subText);
+        intro.setLineSpacing(dp(1), 1.12f);
+        intro.setPadding(0, 0, 0, dp(2));
+        parent.addView(intro);
+
+        addSubheading(parent, "一、开始使用");
+        addBullet(parent, "在本页上方启用「轻语输入法」并设为当前输入法；竖屏和横屏各有一个独立打字测试，点任一「开始测试」或任意输入框即可试用。");
+        addBullet(parent, "中文拼音输入时，点候选上屏，空格输入首选词；没有拼音时，空格仍然输入空格，长按空格开始语音。");
+
+        addSubheading(parent, "二、中文输入");
+        addBullet(parent, "26 键：输入全拼，点候选上屏；整串拼音不是已知词时，会按词或音节分段给出候选，最多显示 50 个。");
+        addBullet(parent, "九键：按 2–9 输入拼音，支持词组和逐字选择；左侧标点、数字角标、重输/0 与底行功能键都可直接点按。");
+        addBullet(parent, "手写：本机离线识别 3755 个常用汉字，最多给出 16 个候选；抬笔约 1 秒后墨迹自动淡出清空。");
+        addBullet(parent, "候选与联想：候选栏只在输入拼音或出现候选时显示，空闲时不显示，也不会遮挡应用内输入框；候选会结合光标前后的文字和本机使用习惯，提交汉字后直接显示下一个字，同一前字后接某字越频繁，它就越靠前。移动光标或退格会更新，空格、标点等会断开。");
+        addBullet(parent, "个性化学习：选中的完整词、逐字组出的词句会按原拼音记住；下次输入同样拼音时更容易排在前面。");
+        addBullet(parent, "纠错：中文支持前后鼻音互推以及漏打、错打、相邻字母打反；英文输入会给出拼写纠正与补全。");
+        addBullet(parent, "拼音修改：点按或拖动拼音行可放置光标，再输入或退格修改；九键同样支持。");
+
+        addSubheading(parent, "三、英文、标点与编辑");
+        addBullet(parent, "英文 QWERTY：直接输入；单词拼错时会给出候选，点选会替换当前单词，不会悄悄改字。");
+        addBullet(parent, "大写与删除：点一次 ⇧ 下一个字母大写，点两次大写锁定，再点一次取消；短按删除一字，长按连续删除，按住删除键向上滑可删除光标前全部文字。");
+        addBullet(parent, "符号与数字：符号页按常用、中文、英文、网络分类，支持左右滑动；123 页提供数字与运算符。");
+        addBullet(parent, "剪贴板：支持复制、粘贴和本次会话历史；复制后出现一条可点击的剪贴板建议，只显示一次，密码框不显示。");
+        addBullet(parent, "智能标点：输入左括号会自动补全并停在中间；在空括号中间按删除会一次删掉一对；已有右括号时再次输入会跳过。");
+
+        addSubheading(parent, "四、语音、翻译与模型");
+        addBullet(parent, "语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认内置 SenseVoice 多语言中模型（中文/English/日本語/한국어）；中档的俄/法/德/西使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。");
+        addBullet(parent, "语音结果：说话时实时预览，松手后定稿；有实际文字且末尾没有标点时，会自动补一个逗号。静音或只有标点时不插入内容。");
+        addBullet(parent, "翻译：把底部功能键设为「翻译」后可打开面板，选择识别语种和目标语种，在当前输入框或选中文字上本机翻译。支持简体中文、繁體中文、English、한국어、日本語、Русский、Français、Deutsch、Español；简繁互转直接使用内置词典，无需下载；其他翻译首次使用需下载所需模型。韩语目前仅支持作为原文。");
+        addBullet(parent, "模型管理：在「语音与翻译模型」里，大、中、小、翻译模型可点标题折叠；简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。");
+
+        addSubheading(parent, "五、键盘与设置");
+        addBullet(parent, "底部功能栏：四个功能键可分别设置为切换输入模式、复制、粘贴、剪贴板、手写、26 键、九键、收起键盘、翻译或设置；中间滑动区可移动拼音光标或输入框光标。");
+        addBullet(parent, "输入模式：把功能键设为「切换输入模式」后，可在 26 键、九键、手写之间循环；中/英键用于切换语言。");
+        addBullet(parent, "字母提示与长按：字母上方显示数字/符号提示；长按字母可选择大写、符号或小写。");
+        addBullet(parent, "外观与高度：自动跟随系统或手动选择浅色/深色；竖屏和横屏键盘高度可在 80%–140% 分别调整、互不影响，并可在「键盘高度预览」里切换方向实时查看实际大小。");
+    }
+
+    private String appVersionName() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info.versionName == null ? "" : info.versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "";
+        }
+    }
+
+    private void addHeading(LinearLayout parent, String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(17f);
+        tv.setTextColor(p.text);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setPadding(0, 0, 0, dp(8));
+        parent.addView(tv);
+    }
+
+    private void addBullet(LinearLayout parent, String text) {
+        TextView tv = new TextView(this);
+        tv.setText("• " + text);
+        tv.setTextSize(13f);
+        tv.setTextColor(p.subText);
+        tv.setLineSpacing(dp(1), 1.12f);
+        tv.setPadding(0, 0, 0, dp(5));
+        parent.addView(tv);
+    }
+
+    private void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    }
+
+    private boolean isOurImeCurrent() {
+        String current = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.DEFAULT_INPUT_METHOD);
+        if (current == null) return false;
+        ComponentName cn = ComponentName.unflattenFromString(current);
+        return cn != null && getPackageName().equals(cn.getPackageName())
+                && ImeService.class.getName().equals(cn.getClassName());
+    }
+
+    private boolean isOurImeEnabled() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm == null) return false;
+        List<InputMethodInfo> list = imm.getEnabledInputMethodList();
+        if (list == null) return false;
+        for (InputMethodInfo info : list) {
+            if (getPackageName().equals(info.getPackageName())) return true;
+        }
+        return false;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        boolean enabled = isOurImeEnabled();
+        boolean current = isOurImeCurrent();
+        if (current) {
+            statusView.setText("✅ 轻语输入法已启用，且为当前输入法");
+            statusView.setTextColor(p.statusGood);
+            statusDetail.setText("可以直接点下方任一「开始测试」或点输入框试用。也可以随时在任意输入框里切换到本输入法。");
+        } else if (enabled) {
+            statusView.setText("✅ 已启用，但尚未设为当前输入法");
+            statusView.setTextColor(p.statusWarn);
+            statusDetail.setText("点上面「选择当前输入法」，在系统列表中选择「轻语输入法」。");
+        } else {
+            statusView.setText("尚未启用");
+            statusView.setTextColor(p.statusBad);
+            statusDetail.setText("点上面「启用轻语输入法」，在系统输入法列表里打开开关，然后返回选择它。");
+        }
+    }
+}

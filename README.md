@@ -1,0 +1,541 @@
+# 轻语输入法（QingYu IME）
+
+一个以离线输入为主的 Android 中文输入法。目标是把「能装上、能打字、能切换」的
+基础体验先跑通，后续可以在这个工程上继续加云词库、皮肤、更多手写模型等。
+语音默认使用安装包里自带的 SenseVoice 多语言中模型（中文/English/日本語/한국어）；俄/法/德/西中档使用按需下载的轻量 Vosk 模型，小/大语音模型和其余离线翻译模型也按需下载；简繁转换词典已内置；下载完成后识别/翻译都在本机完成（见隐私）。
+
+包名：`com.local.qingyuime`  
+版本：3.12.2  
+ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
+
+## 基础使用说明
+
+安装 APK 后，在系统设置里启用并设为当前输入法，即可在任意输入框使用。下面按场景说明常用操作。
+
+### 一、开始使用
+
+- 启用并设为当前输入法后，点任意输入框即可输入。
+- 中文拼音输入时，点候选上屏，空格输入首选词；没有拼音时，空格仍然是空格，长按空格开始语音。
+
+### 二、中文输入
+
+- 26 键：输入全拼，点候选上屏；整串拼音不是已知词时，会按词或音节分段给出候选，最多显示 50 个。
+- 九键：按 2–9 输入拼音，支持词组和逐字选择；左侧标点、数字角标、重输/0 与底行功能键都可直接点按。
+- 手写：本机离线识别 3755 个常用汉字，最多给出 16 个候选；抬笔约 1 秒后墨迹自动淡出清空。
+- 候选与联想：候选栏只在输入拼音/出现候选时出现，空闲时不显示；候选会结合光标前后的文字和本机使用习惯；提交汉字后候选栏直接显示下一个字，同一前字后接某字越频繁，它就越靠前。移动光标或退格会更新，空格、标点等会断开。
+- 个性化学习：选中的完整词、逐字组出的词句会按原拼音记住；下次输入同样拼音时更容易排在前面。
+- 纠错：中文支持前后鼻音互推以及漏打、错打、相邻字母打反；英文输入会给出拼写纠正与补全。
+- 拼音修改：点按或拖动拼音行可放置光标，再输入或退格修改；九键同样支持。
+
+### 三、英文、标点与编辑
+
+- 英文 QWERTY：直接输入；单词拼错时会给出候选，点选会替换当前单词，不会悄悄改字。
+- 大写与删除：点一次 ⇧ 下一个字母大写，点两次大写锁定，再点一次取消；短按删除一字，长按连续删除，按住删除键向上滑可删除光标前全部文字。
+- 符号与数字：符号页按常用、中文、英文、网络分类，支持左右滑动；123 页提供数字与运算符。
+- 剪贴板：支持复制、粘贴和本次会话历史；复制后出现一条可点击的剪贴板建议，只显示一次，密码框不显示。
+- 智能标点：输入左括号会自动补全并停在中间；在空括号中间按删除会一次删掉一对；已有右括号时再次输入会跳过。
+
+### 四、语音、翻译与模型
+
+- 语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认内置 SenseVoice 多语言中模型（中文/English/日本語/한국어）；中档的俄/法/德/西使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。
+- 语音结果：说话时实时预览，松手后定稿；有实际文字且末尾没有标点时，会自动补一个逗号。静音或只有标点时不插入内容。
+- 翻译：把底部功能键设为「翻译」后可打开面板，选择识别语种和目标语种，在当前输入框或选中文字上本机翻译。支持简体中文、繁體中文、English、한국어、日本語、Русский、Français、Deutsch、Español；简繁互转直接使用内置词典，无需下载；其他翻译首次使用需下载所需模型。韩语目前仅支持作为原文。
+- 模型管理：在「语音与翻译模型」里，大、中、小、翻译模型可点标题折叠；简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。
+
+### 五、键盘与设置
+
+- 底部功能栏：四个功能键可分别设置为切换输入模式、复制、粘贴、剪贴板、手写、26 键、九键、收起键盘、翻译或设置；中间滑动区可移动拼音光标或输入框光标。
+- 输入模式：把功能键设为「切换输入模式」后，可在 26 键、九键、手写之间循环；中/英键用于切换语言。
+- 字母提示与长按：字母上方显示数字/符号提示；长按字母可选择大写、符号或小写。
+- 外观与高度：自动跟随系统或手动选择浅色/深色；竖屏和横屏键盘高度可在 80%–140% 分别调整、互不影响，并可在「键盘高度预览」里切换方向实时查看实际大小。
+
+## 功能与实现细节
+
+- 英文 QWERTY 输入，并带离线拼写纠正：当前英文单词不是词典词时，候选条上行显示
+  该单词，下方每个候选单词上方用更小字号显示它的简短中文意思；点按替换当前单词，
+  不会悄悄自动改字。
+- 中文 26 键全拼：候选栏点选，空格选首选，拼音组合下删除优先删拼音。没有输入拼音或汉字、也没有候选时，候选栏的拼音行和汉字行整条隐藏。
+  只输入一个字母或未完成的拼音时会给出前缀汉字候选（例如 `s`、`sh`），
+  继续输入会逐步缩小范围；最多显示 50 个候选。
+- 中文九键 T9：2–9 字母映射、词组与逐字候选。
+- 离线手写中文：Handwritten NCNN INT8 模型，3755 个常用汉字，
+  支持清空、退一画、空格选首选、换行。识别用原图、±1 像素平移、加粗和变细共 7 个
+  视图融合，再结合前后文词频重排，最多给出 16 个候选。手写板不画网格和提示文字，
+  顶部不显示“手写”标签；抬笔后先短暂等待续笔，约 1 秒内墨迹由粗到细淡出清空；
+  手写候选条保持固定高度，避免候选出现/消失时整页上下抖动。
+- 大写状态机：
+  - 点一次 ⇧：下一个字母大写（单次大写）；
+  - 再点一次：大写锁定；
+  - 再点一次：取消大写；
+  - 单次大写输入一个字母后自动恢复小写，锁定状态一直保留；
+  - 中文 26 键下点 ⇧ 会切到英文并进入单次大写。
+- 删除：短按删一个字符（支持组合字符/emoji 边界），长按连续删除；长按删除键后
+  向上滑，会删除光标前的全部文字。
+- 符号面板（1.3 起）：左侧是「常用 / 中文 / 英文 / 网络」分类栏，
+  右侧是扁平 4×5 标点网格；左右滑动网格即可切换分类，不再用「更多」按钮。
+  符号页会隐藏候选栏，底部保留「123」快捷与「返回」。分类数据在
+  `SymbolPanelView` 中，常用页提供 20 个常用符号。
+- 数字与字符：123 数字页，含 `0-9 . 空格 符号 返回 回车`，并在左侧设置
+  `+ - × /` 运算符列（`*` 改成了乘号 `×`）。
+- 剪贴板：复制选中文字；未选中时复制当前输入框全部文字；复制选中文字后会自动收起选区，紧接着第一次点「粘贴」也会生效（不会再用同样的选区内容替换一次）；粘贴；
+  本次会话内的剪贴板历史面板（不落盘）。复制后会显示一条「剪贴板：…」建议：
+  如果键盘已打开就立即显示，否则第一次打开键盘时显示；显示过一次后，再次点开输入框
+  不会重复出现，只有再次复制才会重新出现。点一下即可粘贴（密码框不显示）；建议条高度
+  比正常候选栏更小；为避免覆盖原文字，不会自动往输入框写入。
+- 输入模式切换：把任意一个底部功能键设为「切换输入模式」（默认 1 号键）后，点击会在 26键拼音 → 九键 → 手写 之间循环；系统输入法的启用和选择在设置页上方完成。
+- 长按字母：弹出三项「大写 / 符号 / 小写」，按住不放左右滑动选择后松手；
+  不滑动直接松手等于中间的特殊符号。字母上方一直保留自己的数字/符号提示。
+- 字母提示：1.6 起在字母上方居中显示数字/符号提示：
+  Q–P 上方是 1–9、0；A~、S!、D@、F#、G%、H“、J”、K*、L?；
+  Z(、X)、C-、V_、B:、N;、M/。长按弹窗中间的符号也使用这些值。
+- 字库/词库：单字从 6,000 扩充到 11,580（jieba 词频词典中的全部 CJK 单字），
+  词语从 30,000 扩充到 80,019（2–8 字，含词频较低的「求索」），并补充
+  「你好吗」「深度求索」等一批口语短语。整串是已知词时优先显示整词；
+  没有整词时不再对整串瞎猜：只给第一个词或首音节的候选，选完后再显示下一段。
+- 个性化词频：完整候选词被用户点选（或用空格选首选）后，会按「输入方式 + 当前拼音/九键串 + 词」
+  在本机记数；再次以同样输入时，词频高的候选会排在前面。英文纠错候选被点选后也按
+  「拼错的词 + 建议词」记住。数据保存在 SharedPreferences，不联网；最多保留约 4000 条。
+- 人工逐字组词也会学习：长拼音没有合适整词时，用户逐字/分音节选出整段词句后，完整词句
+  会按原始拼音串记入个性化；下次同一串拼音会直接把它放进候选。改拼音、退格或切页会取消
+  本次人工组词记录。改过拼音的中间状态不会误记。
+- 上下文候选：输入候选会参考光标前/后已经提交的文字。例如前面刚输入「电」，再打 `shi`
+  时，「视」会因为「电视」收词而排到前面；没有上下文时不改变原排序。上下文只是本地词表
+  匹配，不是神经网络语言模型。
+- 自动联想：用 26 键、九键或手写提交一个汉字后，候选栏会直接显示可能的下一个字（不显示“联想”标签）。
+  候选由词典里以该字开头的词组的接续频率，与自己的「前字→后字」输入记录共同排序；越常接
+  某个字，它越靠前。点联想候选会再提交一个字并继续联想。联想只在本次输入会话中提交汉字后
+  触发；移动光标/退格会按新的前一个字刷新；标点、空格或其他非汉字会断开前字。
+- 翻译：在可配置的功能键里放上「翻译」图标即可打开翻译面板，支持
+  简体中文、繁體中文、English、한국어、日本語、Русский、Français、Deutsch、Español；
+  原文语言默认自动识别，也可手动选择（한국어 目前仅支持作为原文；韩→英/中可用，英→韩暂缺可靠离线模型）；可翻译当前输入框全文或选中文字，预览结果、复制译文
+  或替换原文。简繁互转使用内置 OpenCC 词典，不下载模型即可使用；其他语种在本机离线运行，
+  在「语音与翻译模型」里下载「中英互译」及需要的语种插件，非 English 语种之间会自动经 English 中转（可能需要下载两个插件）。
+  模型未下载时只提示并指导去设置下载，不上传文字。
+- 模型管理：设置 →「语音与翻译模型」页把大模型、中模型、小模型、翻译模型分成可折叠的分组（分类默认折叠）；下载完成的模型会自动出现在最上面的「已下载」，删除后回到原分类。
+- 中文拼音纠错：输入拼音若出现漏打、错打或相邻字母打反，最多一次编辑的范围内会给出
+  纠正候选；顶部输入拼音用红色横线标出错字，纠错候选读音前显示「⇄」（字母打反）
+  或「→」（漏打/错打）。英文词典里已有的英文单词不会被中文纠错误抢。
+- 语音输入：长按空格开始语音，单击空格仍然是空格（中文、英文模式相同）。默认只内置
+  SenseVoice 多语言中模型（sherpa-onnx 运行时，中文/English/日本語/한국어 共用一个 int8 模型），不调用
+  Android 系统语音服务；中档的俄/法/德/西使用轻量 Vosk 模型，小/大 Vosk 模型及其他语种模型在「语音与翻译模型」里按需下载。录音会先在本机做自动音量增益与限幅，小声音会被放大后再交给模型；
+  识别语言可选跟随键盘、中文、English、自动（中/英）及韩/日/俄/法/德/西，模型档位可选小/中/大（中模型：中/英/日/韩用内置 SenseVoice，俄/法/德/西用中档轻量 Vosk；韩语暂无大模型）。语音面板显示「松手结束」、
+  取消/翻译/换行三个选项和波形；按住并滑到某个选项后松手执行对应动作，在其他位置松手则
+  直接提交识别结果。语音翻译会把识别文字放进翻译面板，选目标语言后再翻译；语音「换行」
+  会在识别文字后追加换行。语音面板高度现在只占键盘区域，不再撑满 IME 窗口把输入框顶掉；
+  三个选择按钮的文字按实际 sp 字号绘制、按钮缩小，并上移到面板中部；顶部不显示候选条提示，
+  “松手结束”在底部波点下方。说话过程中，当前识别结果会实时显示在输入框中（松手后再用最终结果定稿；
+  滑动取消会撤回预览文本并恢复原选区）。语音结果末尾若是句号（。或 .），紧接着从键盘或符号页
+  选择任意标点时会自动替换成该标点；输入其他内容、移动光标、复制粘贴或空格/回车后不再替换。
+  正常松手提交时，如果识别到实际文字且末尾没有标点，会补一个逗号（中文模式“，”，英文模式“,”）；静音或只有标点的结果不插入任何字符。
+  三个语音动作按钮继续上移；空格键的麦克风图标缩小并淡化。首次使用需允许麦克风权限。
+- 底部功能栏：最底一行是 1、2 号功能键 + 光标滑动区 + 3、4 号功能键。四个功能键的位置
+  都能在设置页分别选择，任意功能（切换输入模式、复制、粘贴、剪贴板、手写、26 键、九键、
+  收起键盘、翻译、设置）都可以放到任意位置；空格键的麦克风图标位于“空格”文字下层；
+  中间滑动区左右滑可移动拼音光标或输入框
+  光标，滑到两端继续按住会自动连续移动。设置页还可调键盘高度 80%–140%、默认输入法、
+  语音识别语言、语音模型档位、模型下载管理与麦克风权限。
+- 智能标点：输入左括号（( [ { （ 【 《 「 等）会自动补全右括号并把光标放进中间；
+  在已成对的括号中间按删除会一次删掉一对。右括号/右引号若紧邻已有配对字符，
+  再输入一次会直接跳过而不是重复插入。
+- 更宽、更容易点中的按键：减小了按键间距，触摸命中区包含按键之间的缝隙；
+  松手时只要不漂移很远，仍会按最初按下的键触发，降低“按了没反应”的感觉。
+- 标点键帽：中文模式下逗号/句号键帽显示为 `，` / `。`，英文模式下显示 `,` / `.`；
+  实际输入跟随当前语言。
+- 候选条改为上下两行，并在 1.4 进一步收紧：输入拼音行改用更小字号（11.5sp 基础）、
+  高度 16dp；候选之间水平内边距从 10dp 减到 4dp。每个候选上方用 9.5sp 小字显示
+  带声调的详细读音（如 `shēng`、`nǐ hǎo`）；英文候选上方改为简单中文释义。
+  因此不再用 `≈` 标记纠错候选，UI 中所有 `≈` 都已移除。
+- 顶部模式栏（中/英、26、九、手写、剪贴板、粘贴那一排）已在 1.5 移除。
+  语言仍用键盘底部的中/英键切换；九键、手写、剪贴板、粘贴可通过设置页的
+  四个底部功能键分配进入。
+- 拼音自由编辑：点击或拖动输入拼音行的任意位置会出现竖线光标（`|`），可以把光标
+  放到两个字（字母/数字）之间，再直接输入或按退格修改；默认位于末尾。拼音行显示
+  光标本身，但不写入宿主文字。
+- 中文前后鼻音纠错：26 键与九键都会把 `an/ang`、`en/eng`、`in/ing` 归一化后互推，
+  纠正候选靠其带声调读音与精确候选区分（例如输入 `shen` 能看到 `shēng` 的
+  生/声，输入 `xian` 能看到 `xiàng` 的向/想）。`PinyinEngine` 内建模糊索引，完全离线。
+- 九键界面（1.3 起）：左侧为 `，。？！` 标点列，中间是
+  `ABC / DEF / GHI / JKL / MNO / PQRS / TUV / WXYZ` 九宫格（数字做小角标），
+  右侧为删除 / 重输 / 0，底行为符号 / 123 / 空格 / 中英 / 回车。
+  「重输」会清空当前九键拼音缓冲，不删已上屏文字。
+- 浅色/深色外观：默认随系统自动切换；在设置页可固定为浅色或深色。
+- 键盘高度：设置页有两个独立的 SeekBar，竖屏和横屏各自在 80%–140% 之间缩放整个键盘（候选栏、按键和文字一起缩放），互不影响；「键盘高度预览」可切换方向实时查看。
+- 底部功能键：键盘底部有四个功能槽位，滑动区夹在
+  2、3 号键之间。默认 1「切换输入模式」、2「翻译」、3「设置」、4「复制」；四个槽位
+  都可在设置里分别换成任意功能，也支持恢复默认。顶部模式栏移除后，九键/手写/剪贴板/
+  粘贴等入口由这里分配。
+- 设置/测试页：查看启用状态，打开系统输入法设置，选择当前输入法；
+  「输入测试」分成「竖屏打字测试」和「横屏打字测试」两个独立卡片，各有自己的输入框、
+  开始测试和清空按钮；「外观与键盘」卡片集中放置上述外观/高度/按键设置。
+
+## 设计说明
+
+### 拼音与九键
+
+`tools/gen_dict.py` 从 jieba 词频词典取全部 11,580 个 CJK 单字和 80019 个
+2–8 字词（词频 ≥ 15，上限 80000，再补少量口语短语），用 pypinyin 生成
+不带声调的拼音，输出两个 gzip TSV：
+
+- `chars.tsv.gz`：每个音节的候选字（主读音优先、按字频排序），
+  同时记录每个字的频率用于候选排序。
+- `words.tsv.gz`：词条、拼音、词频。
+
+`PinyinEngine` 负责：
+
+- 26 键：完整拼音词优先；单音节输入时单字优先；非单音节输入如果整串没有已知词，
+  不再做整句拼字猜测，而是只显示最长的第一个词候选和首音节候选，让用户逐段选择。
+  如果完全不是合法拼音（例如 `hello`），英文原串会优先保留（英文词典里的单词
+  还会过滤掉中文纠错候选），方便在中文模式里顺手输入英文。
+- 候选上限 50；新增 `prefixCharsByPinyin` 前缀索引，输入 `s`、`sh` 等
+  尚未构成完整音节的拼音时，把可能的前缀汉字放到原文候选之前。
+- 九键：把词和字的拼音映射到 2–9 数字串，支持词组和逐段前缀候选，同样不猜整句。
+- 两种输入方式都会在候选末尾保留原文，作为空格无候选时的回退。
+
+### 手写
+
+`app/src/main/java/com/shiyu/handwritten/runtime/HCCRRecognizer.java` 和
+`lib/arm64-v8a/libhccr_jni.so` 来自 Apache-2.0 的 Handwritten 项目；
+模型文件也在 `assets/`。画布以白底黑笔渲染成 360px 宽的灰度图，再交给
+模型预处理（裁外接框、长边 56、居中到 64×64）。画布线宽与为模型渲染的线宽
+分开设置，和上游 demo 的分布保持一致。
+
+### 模糊音与英文纠错
+
+- 中文前后鼻音：`PinyinEngine.nasalNormalize()` 把 `ang/eng/ing` 归一化为
+  `an/en/in`，加载时分别建立 26 键和九键的归一化索引；查询时过滤掉与输入
+  原拼音相同的条目，只把不同的鼻音写法作为纠正候选，插在精确候选前几项之后。
+  九键还通过「删去 n（6）后面的 g（4）」生成归一化数字串来查纠错。
+- 英文：`assets/dict/english.tsv.gz` 是 pyspellchecker MIT 词频词表（按频率排序），
+  第三列是从 ECDICT 与 high-frequency-vocabulary（均 MIT）裁剪出的简短中文释义。
+  `EnglishDictionary.suggest()` 做一次编辑（含相邻换位）、对前 3000 高频词做
+  Damerau/OSA 距离 ≤2 的补充，并按编辑距离、前缀、同首字母和词频排序；
+  结果在网络之外完成，不需要联网。
+- 英文输入不建立 composing 区域，直接提交字母；服务从光标前取当前 ASCII 单词，
+  展示纠正候选。用户点候选时只删除并替换这个单词，因此不会悄悄改动未点选的输入。
+- 候选读音：`tools/gen_dict.py` 在 `chars.tsv.gz` 和 `words.tsv.gz` 中分别写入
+  每个音节的带声调拼音（例如 `生:22579:1:shēng`）和每个词的逐音节声调串
+  （例如 `生日` 的 `shēng rì`）。`PinyinEngine` 把这些读音挂到每个
+  `Candidate.reading` 上；无法给出读音的原始拉丁串则留空。
+- 拼音编辑：`ImeService` 维护 `pinyinCaret`（0..composition.length()）。
+  `ImeView` 在输入拼音行插入一个可见的竖线光标（`|`）并处理点击坐标换算；
+  `ImeService.onPinyinTap()` 设置光标，输入字符时在光标处插入，退格删除光标前的字符。
+  九键的数字串也使用同一套光标。原先的音节选区实现已移除。
+
+### 个性化词频与删除手势
+
+- 词频学习：`ImeService` 使用 `learned` 映射，键为
+  「26/9/en + 输入串 + 词」。只有候选完整覆盖当前输入时才记录，避免把前缀字误当成
+  整词学习。候选生成后按学习次数从高到低稳定排序，相同次数保留引擎原本顺序；
+  再次输入同一拼音/九键串时，用过的词自然更靠前。计数会去抖写回
+  `SharedPreferences`，最多保存约 4000 条，超出时先淘汰用得少的条目。
+- 删除手势：`KeyboardView` 在删除键长按（420ms）并继续向上滑过阈值时触发
+  `onDeleteAllBeforeCursor`；长按本身的连续删除仍保留。服务先清掉自己的拼音组合，
+  再用 `InputConnection` 分批删除光标前的文字，支持很长输入，且避免在分块边界拆开
+  emoji 代理对。
+
+### 人工组词与上下文排序
+
+- `manualInput/manualText`：第一次选中只消耗部分拼音的候选时，记住原始完整拼音；后续
+  每次选字继续拼接，拼音全部消耗时把最终词句写入 `learned`，键仍是
+  「26/9 + 原始输入串 + 词」。这使 `shenduqiusuo` 这类词典里没有的整段文本，在用户
+  人工选成「深度求索」后，下次也能由 `injectLearnedCandidates()` 直接放进候选。
+  改拼音、按退格、切页、回车、删除等都会取消这个追踪，避免把不完整或错位的结果记错。
+- 上下文：`PinyinEngine.contextScore(before, candidate, after)` 检查候选与光标前后
+  若干个已提交汉字拼接后是否形成词典词条，按词频给对数分。服务在排序时先查前文
+  和后文（当前拼音串会剥掉），按上下文分做稳定排序，再用个性化词频排序；因此词频
+  高的用户词仍然优先，同词频时上下文可以改变顺序。上下文只使用当前输入框里的内容。
+- 翻译：3.8.0 改为本机离线 `OpusMtEngine`（`app/src/main/java/com/local/qingyuime/offline/translation`），
+  使用 Xenova 导出的 Opus-MT ONNX int8 模型和 ONNX Runtime Java API；模型由 `ModelStore`
+  从 hf-mirror/官方源按需下载到 `filesDir/model_store/translation/...`。`ImeService.onTranslateTarget()`
+  在后台线程加载并缓存一个方向的模型；输入先做 NFKC 规范化（全角逗号/问号等转成词表里的半角形式，
+  否则全角逗号会截断翻译）；短文本也会先按句切分再逐句翻译，避免部分 Opus-MT 模型只翻第一句；
+  非 English 语种之间会串联「源语种→English」和「English→目标语种」两个插件。打开翻译页前会先收掉当前拼音组合；原文语言可自动识别或手动选择；
+  有选区时翻译选区，否则翻译整个输入框。「替换」前会核对原文字是否仍是翻译时的快照；原文改变/
+  选区变化就要求重新打开，避免覆盖别的内容。替换整框时用 InputConnection 分批删前后文字，再写入译文。
+  模型不随 APK 内置；缺少模型/中转插件时会提示下载。
+- 拼音纠错：`PinyinEngine.typoFixesIfAllowed()` 在输入不是合法音节/整词、且没有
+  安全的前缀词时生成一次编辑以内的候选（相邻交换、缺字母、错字母、多字母）；
+  `correctionForPinyin()` 把错误位置交给 `ImeView` 在顶部拼音行加红色下划线，
+  纠错候选读音前加「⇄」或「→」。`EnglishDictionary.containsWord()` 用于避免把
+  英文单词误判成中文拼音错误。当前纠错只覆盖整串单音节/整词的一次编辑，不覆盖长句
+  中间任意位置的拼写纠错。
+- 语音：长按空格触发 `KeyboardView` 的长按 → `ImeService.onVoiceStart()`；离线引擎
+  `OfflineSpeech` 用 `sherpa-onnx` 的 `OfflineRecognizer` 和 SenseVoice int8 模型
+  （`assets/sensevoice/model.int8.onnx` + `tokens.txt`）。首次加载时把模型解压到
+  `filesDir/offline_voice/sensevoice-2024-07-17`，用私有 `AudioRecord` 以 16kHz 单声道录音，
+  先过 `VoiceAudio.normalize()` 自动增益，再创建 `OfflineStream` 交给模型识别。
+  没有系统 `SpeechRecognizer` 或系统语音服务调用。按住时滑到「取消/翻译/换行」松手选择，
+  其他位置松手直接上屏；翻译动作会选中识别文字并打开本机翻译页，换行动作在识别文字后插入
+  换行。录音线程约每 600ms 对累计音频做一次局部解码，通过 `setComposingText` 把阶段性结果
+  实时写入宿主输入框，松手后再以最终解码结果定稿；取消或失败时会清掉 composing 文本并恢复
+  原选区。模型选择由 `VoiceSelection` 解析：中档的中/英/日/韩使用内置 SenseVoice，语言提示由
+  `Prefs.voiceRecognitionHint()` 决定（跟随键盘时用当前中/英键盘语言，也可手动中/英/日/韩或自动）；
+  中档的俄/法/德/西以及小/大档使用 `VoskSpeech` 和按 `Prefs.voiceLanguageTag()` 选择的已下载 Vosk 模型。
+  首次使用时通过 `VoicePermissionActivity` 申请麦克风权限。
+- 离线语音资源：内置模型来自 `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17`，
+  运行时为 sherpa-onnx 2.0.4（Android AAR）。默认内置 SenseVoice 多语言中模型（中/英/日/韩）；
+  中档的俄/法/德/西以及小/大 Vosk 模型由设置页按需下载（`VoskSpeech`，Vosk 0.3.75 + JNA 5.13.0），下载后解压到
+  `filesDir/model_store/voice/...`。录音不会上传；语音模型、Java/Kotlin 运行时、
+  `libonnxruntime.so`、sherpa JNI、Vosk/JNA 及许可文本随工程打包。
+- 底栏：`utilityBar` 的四个槽位都是可配置的 `UtilityKeyView`，槽位 1、2 和 3、4 之间
+  放光标滑动区 `CursorPadView`；滑动区按每次 8dp 位移移动一格，在左右边缘按住会以
+  46ms 间隔自动重复直到松手。输入拼音时移动 `pinyinCaret`，否则用方向键移动输入框光标。
+- 本版本只有主动下载语音/翻译模型时才联网（hf-mirror / alphacephei / Hugging Face）；
+  拼音、手写、语音识别和翻译都在本机完成，录音和输入文字不上传。
+
+### 状态
+
+输入法状态集中在 `ImeService`：
+
+- 当前语言（中/英）、中文布局（26/九/手写）、临时页面（符号/数字/剪贴板）；
+- 拼音组合串、候选列表、宿主 composing text；
+- 剪贴板会话历史；
+- 手写模型的后台初始化与识别回调。
+
+`KeyboardView` 是自绘键盘，不依赖 AndroidX；`ImeView` 负责候选栏、页面切换和
+底部功能键；`ShiftStateMachine` 是纯 Java 的大写状态机，可在主机上测试。
+`SymbolPanelView` 是 1.3 新增的符号面板；`EnglishDictionary` 负责英文拼写纠正及释义；
+`ImeView` 的拼音行点击回调用于分段修改拼音。
+
+### 长按三选一与数字布局
+
+- 长按弹窗由 `KeyboardView` 自己绘制并处理：按住字母键超过约 0.42 秒后出现，
+  左/中/右依次是「大写、该键的 hint 符号、小写」。手指不离开屏幕，左右滑动
+  切换高亮项，松手提交；手指不动直接松手得到中间符号。
+- 数字页在 `buildNumbers()` 中用 5 列布局，前三行的第 1 列是填充占位；
+  `extraKeys` 在第 1 列叠放 4 个运算符，组成运算符列。
+- 自动括号规则在 `ImeService.insertSmart()` 与 `deleteEmptyPair()` 中；使用
+  `InputConnection` 的左右方向键把光标移入新括号对（兼容大多数 EditText）。
+
+### 主题与高度
+
+- `UiPalette` 提供完整的浅色/深色调色板，键盘、候选栏、手写板、剪贴板、
+  底部工具键和设置页都从同一调色板取色。
+- 设置写入 `SharedPreferences`；输入法服务监听变更后即时刷新外观、高度和
+  底部按键功能，不需要重启输入法。
+- 系统深浅色切换时，输入法服务在 `onConfigurationChanged` 中重新取色；
+  设置页使用 `values-night` 主题并按系统配置重建。
+- 高度百分比按竖屏/横屏分别保存在 `Prefs`（`height_percent` / `landscape_height_percent`）中，`ImeView` 和自绘键盘/手写板按比例调整
+  LayoutParams、行高、图标和字号；横屏不再自动压缩，完全使用横屏高度设置。
+- 候选栏显隐不再做高度动画；候选栏出现时系统按其高度调整宿主内容区，避免覆盖应用内输入框。手写页仍保持候选栏固定占位。
+
+## 公开仓库 / GitHub
+
+公开仓库只包含源码、资源、脚本和许可文本。`.gitignore` 已排除 `build/`、`dist/`、
+`tmp/`、`ref/`、签名密钥、`.env` 文件，以及约 239MB 的内置 SenseVoice 模型；
+APK 应作为 GitHub Releases 附件发布。发布到 GitHub 前的完整风险清单、签名配置和
+推送步骤见 [PUBLISHING.md](PUBLISHING.md)。
+
+## 构建
+
+本工程不依赖 Gradle。`build.sh` 用 Android SDK 的 build-tools 完成：
+
+1. `aapt2 compile/link` 资源和清单（包含 `assets/`）；
+2. `javac` 编译 Java 8 兼容源码；
+3. `d8` 生成 dex（包含 sherpa-onnx 和 Kotlin stdlib 的 class）；
+4. 把 arm64 手写 `.so`、`libonnxruntime.so`、`libsherpa-onnx-{c-api,cxx-api,jni}.so`、
+   `libvosk.so`、`libjnidispatch.so`、`libonnxruntime4j_jni.so` 打进 APK；
+   classpath/d8 还包含 Vosk 0.3.75、JNA 5.13.0 和 ONNX Runtime Android 1.28.0 Java API；
+5. `zipalign` + `apksigner` 签名。
+
+3.12.2 的 APK 约 180MB；SenseVoice int8 模型原始约 229MB，APK 中压缩后约 160MB。首次使用
+语音时，应用把模型解压到私有目录再加载；小/大 Vosk 模型和离线翻译模型不随 APK 打包，由用户
+在设置页按需下载。语音模型只在内存中保留一份，切换语言/档位会重建识别器。
+
+公开仓库不包含 239MB 的内置模型，也不包含签名密钥。第一次构建前执行：
+
+```bash
+python3 tools/fetch_sensevoice.py       # 下载并校验模型，约 163MB 归档/239MB 模型
+mkdir -p ~/.config/qingyu
+cp signing.env.example ~/.config/qingyu/signing.env
+chmod 600 ~/.config/qingyu/signing.env  # 编辑该文件，填真实 keystore 路径和口令
+./build.sh                              # 产物：dist/qingyu-ime-3.12.2.apk
+```
+
+没有发布密钥时，可以先生成一个放在仓库外的 keystore（`keytool` 会交互式询问口令）：
+
+```bash
+keytool -genkeypair -keystore ~/.config/qingyu/qingyu-release.keystore \
+  -alias qingyu -keyalg RSA -keysize 2048 -validity 10000
+```
+
+新密钥的证书与旧版本不同，不能覆盖旧 APK；需要全新安装或另起应用包名。
+
+`build.sh` 从环境变量读取签名：`QINGYU_KEYSTORE`、`QINGYU_KEYSTORE_PASS`、
+`QINGYU_KEY_ALIAS`（默认 `qingyu`）、`QINGYU_KEY_PASS`（默认同 keystore 口令）。
+也可以把变量写进仓库外的 `~/.config/qingyu/signing.env`。不要提交 keystore 或口令到 Git。
+只做功能测试可以执行 `QINGYU_UNSIGNED=1 ./build.sh` 生成未签名 APK。
+
+SDK/tool 路径默认取 `ANDROID_SDK_ROOT`；当前这个 arm64 环境使用 qemu-x86_64，
+可通过 `QINGYU_BUILD_TOOLS`、`QINGYU_ANDROID_JAR`、`QINGYU_QEMU`、`QINGYU_XROOT`
+覆盖。见 `build.sh` 顶部注释。首次安装/更换密钥会改变签名证书，可能导致无法覆盖旧 APK；
+如果只是继续发布原版本，请保留原来的 keystore，不要公开它。
+
+## 主机测试
+
+```bash
+mkdir -p build/host
+javac -encoding UTF-8 -d build/host \
+  app/src/main/java/com/local/qingyuime/ime/Candidate.java \
+  app/src/main/java/com/local/qingyuime/ime/PinyinEngine.java \
+  app/src/main/java/com/local/qingyuime/ime/PinyinCorrection.java \
+  app/src/main/java/com/local/qingyuime/ime/NextCharRanker.java \
+  app/src/main/java/com/local/qingyuime/ime/ZhVariantConverter.java \
+  app/src/main/java/com/local/qingyuime/ime/ShiftStateMachine.java \
+  app/src/main/java/com/local/qingyuime/ime/EnglishDictionary.java \
+  tools/PinyinCheck.java tools/ShiftStateCheck.java tools/CorrectionCheck.java \
+  tools/ContextCheck.java tools/TypoCheck.java \
+  app/src/main/java/com/local/qingyuime/ime/VoiceAudio.java \
+  app/src/main/java/com/local/qingyuime/ime/VoiceText.java \
+  tools/VoiceAudioCheck.java tools/VoiceCommaCheck.java \
+  tools/NextCharCheck.java tools/ZhConvertCheck.java \
+  app/src/main/java/com/local/qingyuime/model/OfflineModel.java \
+  app/src/main/java/com/local/qingyuime/model/ModelCatalog.java \
+  tools/VoiceMediumCheck.java
+java -cp build/host PinyinCheck
+java -cp build/host ShiftStateCheck
+java -cp build/host CorrectionCheck
+java -cp build/host ContextCheck
+java -cp build/host TypoCheck
+java -cp build/host VoiceAudioCheck
+java -cp build/host VoiceCommaCheck
+java -cp build/host NextCharCheck
+java -cp build/host ZhConvertCheck
+java -cp build/host VoiceMediumCheck
+```
+
+`PinyinCheck` 当前覆盖：
+`ni→你`、`nihao→你好`、`nihaoma→你好吗`、`shenduqiusuo→深度求索`、
+`qiusuo→求索`、`zhongguo→中国`、`xianzai→现在`、`hello→hello`、
+单字母 `s→是` / `sh→是` / `w→我`（同时保留原文候选），以及九键
+`96→我`、`64426→你好` 等。1.9 起还断言长串无整词时不猜整句：
+`nihaoshijie→你好`、`wobuzhidao→我`，并且 `nihaoshijie` 不产生整串汉字猜测。
+
+`tools/ContextCheck.java` 会断言上下文加分：前面是「电」时「视」有分、「是」无分；
+「深度」+「求索」有分，「求所」无分；没有上下文返回 0。
+
+`tools/TypoCheck.java` 断言中文拼写纠错：`shne→shen`（打反，标出 2..4 并带「⇄」），
+`shn` 候选含 `shen` 类缺字纠正，`shendo` 候选含 `深度`，合法音节 `shen` 不误标。
+
+`tools/VoiceAudioCheck.java` 断言自动音量增益：很轻的声音会被放大且峰值受控，正常
+音量不会被过度放大，静音保持静音，短语音片段也会被提升。
+
+`tools/VoiceCommaCheck.java` 断言语音结果规则：纯标点/空结果不提交，真实文字末尾没有标点时
+补逗号，已有标点时不重复追加。
+
+`tools/NextCharCheck.java` 断言词典接续候选（「你」后能接「好」、「电」后能接「视」）以及
+个性化排序随使用次数提高；同时验证相邻汉字学习遇到标点会断开。
+
+`tools/ZhConvertCheck.java` 验证 OpenCC 简繁词典：简体↔繁体短语转换（如「软件」「鼠标」
+「一目了然」）和繁简自动判断。
+
+`tools/VoiceMediumCheck.java` 验证中模型语种解析：日语/韩语使用内置 SenseVoice，
+俄/法/德/西使用模型管理中可见的 Vosk 轻量中档模型。
+
+翻译引擎在桌面用 Opus-MT 中英/英中 int8 模型做过烟测：`生活就像一盒巧克力。` →
+`Life is like a box of chocolate.`，`Life is like a box of chocolates.` →
+`生命就像一盒巧克力`；另验证了英文→法语、韩语→English 模型、中文→English→法语中转，
+以及多句文本（逐句切分后不再丢句）。主机测试需 `onnxruntime-1.28.0.jar` 与 `org.json`，
+模型不随仓库提供。
+
+纠错与读音主机检查另见 `tools/CorrectionCheck.java`，会断言：
+- `shen` 的前 20 项含 `生` 且标记为纠正，`sheng` 含 `身`；
+- `shenri` 含 `生日`、`qinnian` 含 `青年`；
+- 九键 `7436` 含 `生`、`74364` 含 `身`；
+- 英文 `helo → hello`、`wrold → world`、`recieve → receive`；
+- 每个候选的 `reading`：`shen` 的 `生` 为 `shēng`，`nihao` 的 `你好` 为 `nǐ hǎo`；
+- 英文候选释义：`hello → 喂；表示问候`、`address → 演说；地址`；
+
+
+## 安装与启用
+
+1. 安装 `dist/qingyu-ime-3.12.2.apk`。
+2. 打开「轻语输入法」，点「启用轻语输入法」，在系统列表勾选；
+3. 返回点「选择当前输入法」，选中「轻语输入法」；
+4. 在设置页下方的测试输入框里测试。
+
+也可以在系统设置 → 输入法里启用和切换。键盘底部功能键设为「切换输入模式」
+时会在 26键拼音、九键、手写之间循环，不再打开系统输入法选择器；启用和选择系统输入法请用设置页。
+
+## 隐私
+
+- 清单声明了 `INTERNET` 和 `RECORD_AUDIO` 权限：`INTERNET` 只用于主动下载语音/翻译模型
+  （hf-mirror / alphacephei / Hugging Face），`RECORD_AUDIO` 只用于长按空格的离线语音输入；
+  拼音词库、手写模型和内置 SenseVoice 语音模型都在 APK 内。
+- 翻译模型默认不安装；下载后本机离线运行，当前输入框文字或选中文字不会发送到服务器。
+  翻译只读取当前输入框内的文字，不读取其他应用的整屏画面；查词/输入/个性化词频不会上传。
+- 语音输入使用内置 SenseVoice 多语言中模型（中/英/日/韩；可选 Vosk 小/大模型及中档的俄/法/德/西轻量模型）：首次使用时把约 229MB
+  模型解压到应用私有目录，录音先做本机自动增益，再由本机模型识别；不调用系统语音服务，
+  也不上传录音。语音面板的「翻译」只把文字交给本机离线翻译面板，模型未下载时只提示下载。
+- 剪贴板历史只保存在内存，不写数据库，服务销毁即清空。
+- 个性化词频保存在本机 SharedPreferences（QingYu 自己的偏好文件），不联网。
+  自动联想的「前字→后字」频率也单独保存在本机，不写入任何远程服务。
+- 密码/验证码类输入框不显示、也不记录自动联想频率；输入法本身不会主动上传数据。
+
+## 已知限制 / 后续可做
+
+- 手写 JNI 仅含 `arm64-v8a`，x86 模拟器上英文/拼音可用，手写会提示不可用。
+- 手写是单字识别；抬笔约 1 秒内笔迹会由粗到细淡出消失，候选由下一次书写更新，多字不会自动成句。
+- 26 键暂不接云端词库或神经网络语言模型；不猜整串后，已知整词能一次给出，未知
+  长串需要用户逐词确认；可把想要的短语补进 `tools/gen_dict.py` 的
+  `EXTRA_PHRASES`。单字来自 jieba 的 11,580 个 CJK 单字，不含 CJK 扩展区全部生僻字。
+- 中文拼写纠错当前只覆盖“整串拼音是单个音节或整词、且相差一次编辑”的情形
+  （交换、漏字、错字、多字）；长句中间的拼写错误不会自动纠正。
+- 离线语音默认内置 SenseVoice 多语言中模型（中/英/日/韩），模型约 229MB；首次语音使用前会解压并加载，
+  期间长按会提示稍后再试。识别在本机 CPU 上运行，语速/延迟取决于手机性能；中模型的中/英/日/韩使用内置 SenseVoice，俄/法/德/西使用需下载的轻量 Vosk 模型。自动音量增益会把很小的声音放大，但环境
+  噪音很大或几乎没有说话时，识别效果仍会下降。语音实时预览会边录边用当前累计音频
+  重新解码，因此松手前看到的是阶段性结果，松手后的最终结果可能修正它。语音面板的「翻译」
+  会先上屏语音并打开翻译页，由用户再选目标语言；「换行」会在识别文字后追加换行。
+- 3.12.2 安装包约 180MB（SenseVoice 模型在 APK 内压缩）；首次使用语音时还会在应用私有
+  目录占用约 229MB 解压空间。小/大 Vosk 模型（约 40MB–2GB/个）和翻译插件（约 113–227MB/个）
+  需额外下载；大模型占用大量内存，低配设备可能加载很慢或失败。
+- 四个功能槽位都可单独配置；光标滑动区固定在 2、3 号键之间，不参与功能选择；
+  光标滑动依赖宿主输入框响应左右方向键，个别自定义输入框可能不移动。
+- 3.12.2 的键盘高度实时预览、竖屏/横屏独立高度、候选栏输入时显示、简繁转换，以及语音模型下载/切换、Vosk 小/大模型、离线翻译模型下载与多语种翻译尚未完成本轮真机验收。
+- 为避免候选栏遮挡应用内文本框，候选栏显隐仍会改变输入法窗口高度；在部分应用中输入时输入框可能仍有轻微跳动。
+- 翻译离线模型必须先在设置里下载；中英互译模型双向约 227MB，其他双向语种插件约 205–227MB；韩语目前只有韩→English 单向插件（约 114MB）。
+  非 English 语种之间的翻译会经 English 中转，需要先下载两个插件；首次加载模型和长文本
+  翻译在手机上会明显变慢。翻译对象仅限当前输入框全文或选区，无法读取其他应用整屏文字；
+  人工输入翻译请先在输入框打字或粘贴，再打开翻译。
+- 底部功能栏四个槽位都可改；中间光标滑动区固定在 2、3 号键之间，不参与功能选择。
+- 九键拼音只使用 2–9；0 键直接插入数字 0，@# 键直接插入 @（重输清空当前拼音缓冲）。
+- 手写模型基于 CASIA HWDB1.1 训练；如需更换更大词表模型，可替换
+  `assets/` 里的 param/bin/charset 并重新打包。
+- 尚未做更多输入法皮肤、表情、按键音效开关和横屏/平板布局。
+
+## 第三方
+
+详见 `app/src/main/assets/licenses/THIRD_PARTY_NOTICES.txt` 与
+`assets/licenses/` 下的许可证原文：
+
+- Handwritten（Apache-2.0）：手写运行时与 NCNN INT8 模型；
+- NCNN（BSD-3-Clause，包含 zlib / BSD-2 / BSD-3 组件）：手写 JNI 内嵌的推理引擎；
+- sherpa-onnx 2.0.4（Apache-2.0）及 ONNX Runtime（MIT）：离线语音运行时；
+- Kotlin stdlib 1.9.24（Apache-2.0）：sherpa-onnx Kotlin API 运行时；
+- SenseVoice Small（MIT，FunASR/SenseVoice）：内置中/英/日/韩离线语音模型；
+- Vosk 0.3.75（Apache-2.0）与 JNA 5.13.0（Apache-2.0/LGPL-2.1）：可选小/大语音模型运行时；
+- Opus-MT 翻译引擎（MIT 移植）与 Opus-MT/Xenova 模型（CC BY 4.0）：可选离线翻译；
+- OpenCC 词典（Apache-2.0）：内置简体/繁体转换数据；
+- ONNX Runtime 1.28.0（MIT）：可选翻译模型运行时（与 sherpa 共用核心库）；
+- jieba 0.42.1（MIT）：词频词典；
+- pypinyin 0.55.0（MIT）：拼音生成；
+- pyspellchecker 0.9.1（MIT）：英文词频词表，用于离线拼写纠正；
+- ECDICT（MIT）：英文候选的中文释义；
+- high-frequency-vocabulary（MIT）：补充的常用词中文释义。
+
+## 致谢
+
+感谢以下开源项目及其贡献者。本项目在实现中借鉴或使用了它们的成果：
+
+- 手写识别：[Handwritten](https://github.com/Ismantic/Handwritten)、[NCNN](https://github.com/Tencent/ncnn)
+- 语音识别：[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[SenseVoice](https://github.com/FunAudioLLM/SenseVoice)、[Vosk](https://github.com/alphacep/vosk-api)、[JNA](https://github.com/java-native-access/jna)
+- 离线翻译：[ONNX Runtime](https://github.com/microsoft/onnxruntime)、[Opus-MT](https://github.com/Helsinki-NLP/Opus-MT)、[Xenova 模型](https://huggingface.co/Xenova/opus-mt-zh-en)、[M2M100 Java 示例](https://github.com/nwdxlgzs/M2M100_418M_ONNX_Java_AndroidCoreCode)
+- 简繁转换：[OpenCC](https://github.com/BYVoid/OpenCC)、[OpenCC4J](https://github.com/houbb/opencc4j)
+- 中文词库与纠错：[jieba](https://github.com/fxsjy/jieba)、[pypinyin](https://github.com/mozillazg/python-pinyin)、[pyspellchecker](https://github.com/barrust/pyspellchecker)、[ECDICT](https://github.com/skywind3000/ECDICT)、[high-frequency-vocabulary](https://github.com/arstgit/high-frequency-vocabulary)
+- 运行时：[Kotlin](https://github.com/JetBrains/kotlin)
+
+各项目的许可证原文见 `app/src/main/assets/licenses/`。
+
+---
+
+版本：3.12.2
