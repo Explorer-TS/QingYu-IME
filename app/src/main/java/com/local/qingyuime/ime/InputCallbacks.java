@@ -96,4 +96,7 @@ public interface InputCallbacks {
     void onHideKeyboard();
 
     void onClearComposition();
+
+    /** Number-page equals key: insert =, or complete a trailing expression. */
+    void onEquals();
 }

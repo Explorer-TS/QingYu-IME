@@ -31,6 +31,14 @@ public class PinyinCheck {
                new FileInputStream("app/src/main/assets/dict/words.tsv.gz"));
         english = new EnglishDictionary();
         english.load(new FileInputStream("app/src/main/assets/dict/english.tsv.gz"));
+        String customPinyin = e.pinyinForText("轻语输入法");
+        String customT9 = e.t9ForText("轻语输入法");
+        if (!"qingyushurufa".equals(customPinyin) || !"7464987487832".equals(customT9)) {
+            System.out.println("FAIL custom word pinyin=" + customPinyin + " t9=" + customT9);
+            failed++;
+        } else {
+            System.out.println("OK  custom word pinyin/t9");
+        }
         expect(e, false, "ni", "你", null);
         expect(e, false, "nihao", "你好", "你");
         expect(e, false, "nihaoma", "你好吗", "你好吗");

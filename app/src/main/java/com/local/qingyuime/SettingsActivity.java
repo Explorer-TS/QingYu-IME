@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.text.method.LinkMovementMethod;
 import android.text.util.Linkify;
 import android.view.Gravity;
@@ -58,6 +59,8 @@ public final class SettingsActivity extends Activity {
     private TextView voiceValue;
     private TextView voiceTierValue;
     private TextView micValue;
+    private TextView customEmailValue;
+    private TextView customWordValue;
 
     private int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -286,6 +289,21 @@ public final class SettingsActivity extends Activity {
         settingsCard.addView(keyNote);
         root.addView(settingsCard, cardParams());
 
+        // ---- custom email and vocabulary ----
+        LinearLayout customCard = card();
+        addHeading(customCard, "自定义输入");
+        customEmailValue = valueView();
+        addSettingRow(customCard, "自定义邮箱", customEmailValue, this::editCustomEmails);
+        customWordValue = valueView();
+        addSettingRow(customCard, "自定义词汇", customWordValue, this::editCustomWords);
+        TextView customNote = new TextView(this);
+        customNote.setText("自定义邮箱可填 me@example.com 或 example.com，输入 @ 后会优先出现；选过一次后按正常使用次数排序。自定义词汇每行填写一个中文词或短语，输入对应拼音/九键时会优先出现；使用一次后转为正常词频，并参与后续联想。");
+        customNote.setTextSize(11.5f);
+        customNote.setTextColor(p.subText);
+        customNote.setLineSpacing(dp(1), 1.12f);
+        customCard.addView(customNote);
+        root.addView(customCard, cardParams());
+
         // ---- input test cards: portrait and landscape are separate ----
         addInputTestCard(root, false);
         addInputTestCard(root, true);
@@ -425,6 +443,48 @@ public final class SettingsActivity extends Activity {
         root.addView(testCard, cardParams());
     }
 
+    private void editCustomEmails() {
+        final EditText edit = new EditText(this);
+        edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        edit.setMinLines(4);
+        edit.setMaxLines(10);
+        edit.setTextColor(p.text);
+        edit.setHintTextColor(p.subText);
+        edit.setHint("每行一个，例如 me@example.com 或 example.com");
+        edit.setText(TextUtils.join("\n", Prefs.getCustomEmails(this)));
+        new AlertDialog.Builder(this)
+                .setTitle("自定义邮箱")
+                .setMessage("填写邮箱地址或域名；输入 @ 后优先显示，选过一次后按正常次数排序。")
+                .setView(edit)
+                .setPositiveButton("保存", (dialog, which) -> {
+                    Prefs.setCustomEmails(this, edit.getText().toString());
+                    refreshSettingValues();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void editCustomWords() {
+        final EditText edit = new EditText(this);
+        edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        edit.setMinLines(4);
+        edit.setMaxLines(10);
+        edit.setTextColor(p.text);
+        edit.setHintTextColor(p.subText);
+        edit.setHint("每行一个中文词或短语，例如 轻语输入法");
+        edit.setText(TextUtils.join("\n", Prefs.getCustomWords(this)));
+        new AlertDialog.Builder(this)
+                .setTitle("自定义词汇")
+                .setMessage("每行一个；输入对应拼音或九键时优先显示，使用一次后转为正常词频并参与联想。")
+                .setView(edit)
+                .setPositiveButton("保存", (dialog, which) -> {
+                    Prefs.setCustomWords(this, edit.getText().toString());
+                    refreshSettingValues();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void refreshSettingValues() {
         themeValue.setText(Prefs.themeLabel(this));
         heightValue.setText(Prefs.getHeightPercent(this, false) + "%");
@@ -444,6 +504,14 @@ public final class SettingsActivity extends Activity {
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
         micValue.setText(mic ? "已允许" : "未允许");
+        if (customEmailValue != null) {
+            int n = Prefs.getCustomEmails(this).size();
+            customEmailValue.setText(n == 0 ? "未设置" : n + " 条");
+        }
+        if (customWordValue != null) {
+            int n = Prefs.getCustomWords(this).size();
+            customWordValue.setText(n == 0 ? "未设置" : n + " 条");
+        }
     }
 
     private void openKeyboardPreview() {
@@ -665,8 +733,11 @@ public final class SettingsActivity extends Activity {
 
         addSubheading(parent, "三、英文、标点与编辑");
         addBullet(parent, "英文 QWERTY：直接输入；单词拼错时会给出候选，点选会替换当前单词，不会悄悄改字。");
-        addBullet(parent, "大写与删除：点一次 ⇧ 下一个字母大写，点两次大写锁定，再点一次取消；短按删除一字，长按连续删除，按住删除键向上滑可删除光标前全部文字。");
+        addBullet(parent, "大写与删除：点一次 ⇧ 下一个字母大写，点两次大写锁定，再点一次取消；短按删除一字，长按连续删除；任意输入键（字母、九键、数字、符号、删除等）向下滑可收起键盘，按住删除键向上滑可删除光标前全部文字。");
         addBullet(parent, "符号与数字：符号页按常用、中文、英文、网络分类，支持左右滑动；123 页提供数字与运算符。");
+        addBullet(parent, "邮箱联想：在普通输入框里输入 @ 后（符号页也会显示候选栏），候选栏会列出 qq.com、gmail.com、163.com、outlook.com、foxmail.com 等常用邮箱后缀；点选后把后缀补在 @ 后面。每个后缀的选择次数会保存在本机，选得越多越靠前；密码/验证码输入框不显示。");
+        addBullet(parent, "自定义输入：设置→自定义输入可以填写自定义邮箱（邮箱地址或域名，每行一个）和自定义词汇（中文词/短语，每行一个）。自定义邮箱后缀第一次输入 @ 时优先出现，自定义词汇第一次输入对应拼音/九键时优先出现，并在首次联想中优先；使用一次后按正常词频排序，自定义词的相邻字会进入正常联想。数据都只保存在本机。");
+        addBullet(parent, "数字等号：123 页原来的空格/语音键改为 =；先按一次输入 =，再按一次时，如果光标前是有效算式，会在 = 后补出结果（支持 + - × /、小数和括号）。");
         addBullet(parent, "剪贴板：支持复制、粘贴和本次会话历史；复制后出现一条可点击的剪贴板建议，只显示一次，密码框不显示。");
         addBullet(parent, "智能标点：输入左括号会自动补全并停在中间；在空括号中间按删除会一次删掉一对；已有右括号时再次输入会跳过。");
 

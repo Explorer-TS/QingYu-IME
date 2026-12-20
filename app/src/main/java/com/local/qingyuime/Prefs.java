@@ -5,6 +5,10 @@ import android.content.SharedPreferences;
 
 import com.local.qingyuime.ime.UtilityAction;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+
 /** Shared preferences shared by the setup Activity and the IME service. */
 public final class Prefs {
     public static final String FILE = "qingyu_prefs";
@@ -21,6 +25,8 @@ public final class Prefs {
             UtilityAction.SETTINGS, UtilityAction.COPY
     };
     public static final String KEY_VOICE_LANGUAGE = "voice_language";
+    public static final String KEY_CUSTOM_EMAILS = "custom_emails";
+    public static final String KEY_CUSTOM_WORDS = "custom_words";
     public static final String KEY_VOICE_TIER = "voice_model_tier";
 
     public static final String[] VOICE_LANGUAGES = {
@@ -60,6 +66,63 @@ public final class Prefs {
     public static void setThemeMode(Context context, int mode) {
         if (mode < THEME_SYSTEM || mode > THEME_DARK) return;
         shared(context).edit().putInt(KEY_THEME, mode).apply();
+    }
+
+    /** User-defined email addresses or domains, one per line as entered. */
+    public static List<String> getCustomEmails(Context context) {
+        return splitEntries(shared(context).getString(KEY_CUSTOM_EMAILS, ""));
+    }
+
+    public static void setCustomEmails(Context context, String raw) {
+        shared(context).edit()
+                .putString(KEY_CUSTOM_EMAILS, joinEntries(splitEntries(raw), true))
+                .apply();
+    }
+
+    /** User-defined words or phrases, one per line as entered. */
+    public static List<String> getCustomWords(Context context) {
+        return splitEntries(shared(context).getString(KEY_CUSTOM_WORDS, ""));
+    }
+
+    public static void setCustomWords(Context context, String raw) {
+        shared(context).edit()
+                .putString(KEY_CUSTOM_WORDS, joinEntries(splitEntries(raw), false))
+                .apply();
+    }
+
+    private static List<String> splitEntries(String raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null) return out;
+        for (String line : raw.split("\n")) {
+            String value = line.trim();
+            if (!value.isEmpty() && !out.contains(value)) out.add(value);
+        }
+        return out;
+    }
+
+    private static String joinEntries(List<String> entries, boolean splitCommas) {
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        if (entries != null) {
+            for (String entry : entries) {
+                if (entry == null) continue;
+                String value = entry.trim();
+                if (value.isEmpty()) continue;
+                if (splitCommas) {
+                    for (String part : value.split("[,，;；]")) {
+                        String item = part.trim();
+                        if (!item.isEmpty()) out.add(item);
+                    }
+                } else {
+                    out.add(value);
+                }
+            }
+        }
+        StringBuilder b = new StringBuilder();
+        for (String entry : out) {
+            if (b.length() > 0) b.append('\n');
+            b.append(entry);
+        }
+        return b.toString();
     }
 
     public static boolean isDark(Context context) {

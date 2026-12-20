@@ -856,7 +856,9 @@ public final class ImeView extends LinearLayout {
 
     private void updateCandidateBarVisibility() {
         if (candidateBar == null) return;
-        boolean hiddenForPage = currentPage == Page.SYMBOL
+        // Symbol page normally hides the strip, but show it when an @ email
+        // suffix list is waiting there.
+        boolean hiddenForPage = (currentPage == Page.SYMBOL && lastCandidates.isEmpty())
                 || currentPage == Page.TRANSLATE;
         boolean hiddenForVoice = voicePanel.getVisibility() == VISIBLE;
         // No pinyin/composition and no candidate means there is nothing to

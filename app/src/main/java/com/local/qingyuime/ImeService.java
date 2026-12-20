@@ -21,8 +21,10 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.widget.Toast;
 
+import com.local.qingyuime.ime.ArithmeticEvaluator;
 import com.local.qingyuime.ime.Candidate;
 import com.local.qingyuime.ime.ChineseLayout;
+import com.local.qingyuime.ime.EmailSuffixes;
 import com.local.qingyuime.ime.EnglishDictionary;
 import com.local.qingyuime.ime.HandwritingView;
 import com.local.qingyuime.ime.ImeView;
@@ -54,6 +56,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -75,6 +78,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private static final String LEARNED_PREFS = "qingyu_learned";
     private static final String LEARNED_ENTRIES = "entries";
     private static final String LEARNED_NEXT = "next_chars";
+    private static final String LEARNED_EMAIL = "email_suffixes";
     private static final int LEARNED_LIMIT = 4000;
     private static final int NEXT_PAIR_LIMIT = 20000;
 
@@ -145,6 +149,11 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private final Map<String, Integer> learned = new HashMap<>();
     private final Map<String, Map<String, Integer>> learnedByInput = new HashMap<>();
     private final Map<String, Map<String, Integer>> nextCounts = new HashMap<>();
+    private final Map<String, Integer> emailSuffixCounts = new HashMap<>();
+    private List<Candidate> emailCandidates = Collections.emptyList();
+    private List<String> customEmailEntries = Collections.emptyList();
+    private List<String> customEmailSuffixes = Collections.emptyList();
+    private List<String> customWords = Collections.emptyList();
     private int nextPairCount;
     private boolean learnedDirty;
     private String manualInput;
@@ -198,10 +207,11 @@ public final class ImeService extends InputMethodService implements InputCallbac
     @Override
     public void onCreate() {
         super.onCreate();
-        prefListener = (prefs, key) -> mainHandler.post(this::applyAppearance);
+        prefListener = (prefs, key) -> mainHandler.post(this::onSharedPreferencesChanged);
         Prefs.shared(this).registerOnSharedPreferenceChangeListener(prefListener);
         learnedPrefs = getSharedPreferences(LEARNED_PREFS, MODE_PRIVATE);
         loadLearned();
+        reloadCustomEntries();
         dictExecutor = Executors.newSingleThreadExecutor();
         handExecutor = Executors.newSingleThreadExecutor();
         translateExecutor = Executors.newSingleThreadExecutor();
@@ -330,6 +340,18 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     private UiPalette currentPalette() {
         return UiPalette.of(useDarkTheme(getResources().getConfiguration()));
+    }
+
+    private void onSharedPreferencesChanged() {
+        applyAppearance();
+        reloadCustomEntries();
+        if (view != null) updateCandidatesUi();
+    }
+
+    private void reloadCustomEntries() {
+        customEmailEntries = Prefs.getCustomEmails(this);
+        customEmailSuffixes = EmailSuffixes.customSuffixes(customEmailEntries);
+        customWords = Prefs.getCustomWords(this);
     }
 
     private void applyAppearance() {
@@ -509,6 +531,18 @@ public final class ImeService extends InputMethodService implements InputCallbac
             }
         }
         if (nextPairCount > NEXT_PAIR_LIMIT) pruneNextCounts();
+        String emailBlob = learnedPrefs.getString(LEARNED_EMAIL, "");
+        if (emailBlob != null && !emailBlob.isEmpty()) {
+            for (String line : emailBlob.split("\n")) {
+                String[] f = line.split("\t", 2);
+                if (f.length != 2) continue;
+                try {
+                    int count = Integer.parseInt(f[1]);
+                    if (count > 0) emailSuffixCounts.put(f[0], count);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
     }
 
     private void pruneLearned() {
@@ -586,6 +620,17 @@ public final class ImeService extends InputMethodService implements InputCallbac
         group.put(next, count);
         if (old == null) nextPairCount++;
         if (nextPairCount > NEXT_PAIR_LIMIT) pruneNextCounts();
+        learnedDirty = true;
+        mainHandler.removeCallbacks(learnedFlushRunnable);
+        mainHandler.postDelayed(learnedFlushRunnable, 700);
+    }
+
+    private void recordEmailSuffix(String suffix) {
+        if (suffix == null || suffix.isEmpty()) return;
+        Integer old = emailSuffixCounts.get(suffix);
+        int count = old == null ? 1 : old + 1;
+        if (count > 100000) count = 100000;
+        emailSuffixCounts.put(suffix, count);
         learnedDirty = true;
         mainHandler.removeCallbacks(learnedFlushRunnable);
         mainHandler.postDelayed(learnedFlushRunnable, 700);
@@ -694,9 +739,14 @@ public final class ImeService extends InputMethodService implements InputCallbac
                         .append('\t').append(n.getValue()).append('\n');
             }
         }
+        StringBuilder email = new StringBuilder();
+        for (Map.Entry<String, Integer> e : emailSuffixCounts.entrySet()) {
+            email.append(e.getKey()).append('\t').append(e.getValue()).append('\n');
+        }
         learnedPrefs.edit()
                 .putString(LEARNED_ENTRIES, b.toString())
                 .putString(LEARNED_NEXT, next.toString())
+                .putString(LEARNED_EMAIL, email.toString())
                 .apply();
         learnedDirty = false;
     }
@@ -926,6 +976,15 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private void updateCandidatesUi() {
         if (view == null) return;
         nextCharCandidates = Collections.emptyList();
+        List<Candidate> email = buildEmailCandidates();
+        emailCandidates = email;
+        if (!email.isEmpty()) {
+            currentCandidates = email;
+            view.setCandidates(email, "", null);
+            view.setPinyinCorrection(null);
+            syncPinyinCaretUi();
+            return;
+        }
         Page page = currentPage();
         if (page == Page.CN_QWERTY || page == Page.T9) {
             if (!composition.isEmpty()) {
@@ -948,6 +1007,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
                     found = applyContextRanking(found,
                             committedBefore(8), committedAfter(8));
                     found = applyLearnedRanking(found, mode, composition);
+                    found = injectPriorityCustomWords(found, mode, composition);
                     if (found.size() > 50) {
                         found = new ArrayList<>(found.subList(0, 50));
                     }
@@ -1047,6 +1107,102 @@ public final class ImeService extends InputMethodService implements InputCallbac
         syncPinyinCaretUi();
     }
 
+    /** Suggest email suffixes right after an @ at the cursor. */
+    private List<Candidate> buildEmailCandidates() {
+        Page page = currentPage();
+        if (page != Page.CN_QWERTY && page != Page.T9
+                && page != Page.EN_QWERTY && page != Page.NUMBER
+                && page != Page.SYMBOL) {
+            return Collections.emptyList();
+        }
+        if (!composition.isEmpty()) return Collections.emptyList();
+        EditorInfo info = getCurrentInputEditorInfo();
+        if (info != null && isPasswordInput(info.inputType)) {
+            return Collections.emptyList();
+        }
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return Collections.emptyList();
+        CharSequence selected = ic.getSelectedText(0);
+        if (selected != null && selected.length() > 0) return Collections.emptyList();
+        CharSequence before = ic.getTextBeforeCursor(1, 0);
+        if (before == null || before.length() != 1 || before.charAt(0) != '@') {
+            return Collections.emptyList();
+        }
+        List<String> ranked = EmailSuffixes.ranked(emailSuffixCounts, customEmailSuffixes);
+        List<Candidate> out = new ArrayList<>(ranked.size());
+        for (String suffix : ranked) {
+            out.add(new Candidate(suffix, 0, false, EmailSuffixes.labelFor(suffix)));
+        }
+        return out;
+    }
+
+    /** True while a custom word has never been selected as a candidate. */
+    private boolean customWordIsUnused(String word, String pinyin) {
+        if (word == null || word.isEmpty() || pinyin == null || pinyin.isEmpty()) return false;
+        if (learnedScore("26", pinyin, word) > 0) return false;
+        if (engine == null) return true;
+        String t9 = engine.t9ForText(word);
+        return t9.isEmpty() || learnedScore("9", t9, word) == 0;
+    }
+
+    /** Unused custom words whose pinyin/T9 exactly matches the current composition. */
+    private List<Candidate> customWordCandidates(String mode, String input) {
+        EditorInfo info = getCurrentInputEditorInfo();
+        if (info != null && isPasswordInput(info.inputType)) {
+            return Collections.emptyList();
+        }
+        if (customWords.isEmpty() || !engineReady || engine == null) {
+            return Collections.emptyList();
+        }
+        List<Candidate> out = new ArrayList<>();
+        for (String word : customWords) {
+            if (word == null || word.isEmpty()) continue;
+            String pinyin = engine.pinyinForText(word);
+            if (pinyin.isEmpty() || !customWordIsUnused(word, pinyin)) continue;
+            String key = "26".equals(mode) ? pinyin : engine.t9ForText(word);
+            if (key.isEmpty() || !key.equals(input)) continue;
+            out.add(new Candidate(word, input.length(), false,
+                    engine.readingForText(word)));
+        }
+        return out;
+    }
+
+    /** Custom words get one priority round, then ranking follows normal learned counts. */
+    private List<Candidate> injectPriorityCustomWords(List<Candidate> candidates,
+                                                       String mode, String input) {
+        List<Candidate> top = customWordCandidates(mode, input);
+        if (top.isEmpty()) return candidates;
+        Set<String> topTexts = new HashSet<>();
+        for (Candidate c : top) topTexts.add(c.text);
+        List<Candidate> out = new ArrayList<>(top);
+        for (Candidate c : candidates) {
+            if (!topTexts.contains(c.text)) out.add(c);
+        }
+        return out;
+    }
+
+    /** Before first use, prefer the next character from a custom word's internal pairs. */
+    private List<String> customNextChars(String previous) {
+        EditorInfo info = getCurrentInputEditorInfo();
+        if (info != null && isPasswordInput(info.inputType)) {
+            return Collections.emptyList();
+        }
+        if (customWords.isEmpty() || !engineReady || engine == null
+                || previous == null || previous.isEmpty()) {
+            return Collections.emptyList();
+        }
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        for (String word : customWords) {
+            if (word == null || word.isEmpty()) continue;
+            String pinyin = engine.pinyinForText(word);
+            if (pinyin.isEmpty() || !customWordIsUnused(word, pinyin)) continue;
+            for (String[] pair : NextCharRanker.transitions("", word)) {
+                if (previous.equals(pair[0])) out.add(pair[1]);
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
     /**
      * Build next-character candidates from the dictionary and the user's own
      * previous-character -> next-character history. Only active after a
@@ -1075,6 +1231,13 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 ? engine.nextCharsFor(previous, 40)
                 : Collections.emptyList();
         List<String> ranked = NextCharRanker.rank(personal, dictionary, 10);
+        List<String> customNext = customNextChars(previous);
+        if (!customNext.isEmpty()) {
+            LinkedHashSet<String> merged = new LinkedHashSet<>(customNext);
+            merged.addAll(ranked);
+            ranked = new ArrayList<>(merged);
+            if (ranked.size() > 10) ranked = new ArrayList<>(ranked.subList(0, 10));
+        }
         if (ranked.isEmpty()) return Collections.emptyList();
         List<Candidate> out = new ArrayList<>(ranked.size());
         for (String text : ranked) {
@@ -1670,6 +1833,35 @@ public final class ImeService extends InputMethodService implements InputCallbac
     }
 
     @Override
+    public void onEquals() {
+        dismissClipboardSuggestion();
+        clearVoicePeriodPending();
+        finalizeCompositionForModeSwitch();
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence selected = ic.getSelectedText(0);
+        if (selected != null && selected.length() > 0) {
+            ic.commitText("=", 1);
+            updateCandidatesUi();
+            return;
+        }
+        CharSequence before = ic.getTextBeforeCursor(512, 0);
+        String text = before == null ? "" : before.toString();
+        if (text.endsWith("=")) {
+            String expression = ArithmeticEvaluator.expressionBeforeEquals(text);
+            String result = ArithmeticEvaluator.evaluate(expression);
+            if (result != null) {
+                // Keep the displayed formula and fill the result right after "=".
+                ic.commitText(result, 1);
+                updateCandidatesUi();
+                return;
+            }
+        }
+        ic.commitText("=", 1);
+        updateCandidatesUi();
+    }
+
+    @Override
     public void onPinyinTap(int index) {
         clearVoicePeriodPending();
         Page page = currentPage();
@@ -1869,6 +2061,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
         dismissClipboardSuggestion();
         clearVoicePeriodPending();
         if (candidate == null) return;
+        if (!emailCandidates.isEmpty() && emailCandidates.contains(candidate)) {
+            applyEmailCandidate(candidate);
+            return;
+        }
         if (currentPage() == Page.HANDWRITING) {
             if (!handCandidates.isEmpty()) {
                 commitHandwritingCandidate(candidate);
@@ -1887,6 +2083,18 @@ public final class ImeService extends InputMethodService implements InputCallbac
             return;
         }
         applyCandidate(candidate);
+    }
+
+    private void applyEmailCandidate(Candidate candidate) {
+        if (candidate == null || candidate.text == null || candidate.text.isEmpty()) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence before = ic.getTextBeforeCursor(1, 0);
+        if (before == null || before.length() != 1 || before.charAt(0) != '@') return;
+        ic.commitText(candidate.text, 1);
+        recordEmailSuffix(candidate.text);
+        emailCandidates = Collections.emptyList();
+        updateCandidatesUi();
     }
 
     private void applyEnglishCandidate(Candidate candidate) {

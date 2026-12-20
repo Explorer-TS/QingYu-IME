@@ -113,6 +113,7 @@ public final class KeyboardView extends View {
     private boolean longPressFired;
     private boolean repeatFired;
     private boolean backspaceClearTriggered;
+    private boolean hideGestureTriggered;
     private boolean popupOpen;
     private int popupIndex = 1;
     private final String[] popupValues = new String[3];
@@ -426,8 +427,8 @@ public final class KeyboardView extends View {
         r4.add(new Key("返回", null, null, null, 1f, KeyAction.BACK,
                 false, true, 12f, 8f));
         r4.add(numberKey("0"));
-        r4.add(new Key("空格", null, null, null, 1f, KeyAction.SPACE,
-                false, true, 12f, 8f));
+        r4.add(new Key("=", null, null, "=", 1f, KeyAction.EQUALS,
+                false, true, 21f, 8f));
         r4.add(new Key(enterLabel, null, null, null, 1f, KeyAction.ENTER,
                 false, true, enterLabel.length() > 1 ? 12f : 21f, 8f));
         rows.add(r4);
@@ -761,6 +762,7 @@ public final class KeyboardView extends View {
                 longPressFired = false;
                 repeatFired = false;
                 backspaceClearTriggered = false;
+                hideGestureTriggered = false;
                 k.pressed = true;
                 invalidate();
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -786,6 +788,24 @@ public final class KeyboardView extends View {
                 if (activeKey.action == KeyAction.SPACE && longPressFired) {
                     if (callbacks != null) callbacks.onVoiceMove(lastTouchX, lastTouchY);
                     return true;
+                }
+                if (hideGestureTriggered) return true;
+                // Any key can be swiped downward to hide the keyboard. Space
+                // long-press is exempt above because it is the voice gesture.
+                {
+                    float density = getResources().getDisplayMetrics().density;
+                    float down = lastTouchY - downY;
+                    float dx = lastTouchX - downX;
+                    float threshold = Math.max(28f * density, 20f * density * heightScale);
+                    if (down > threshold && down > Math.abs(dx) * 1.2f) {
+                        hideGestureTriggered = true;
+                        clearTimers();
+                        activeKey.pressed = false;
+                        invalidate();
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        if (callbacks != null) callbacks.onHideKeyboard();
+                        return true;
+                    }
                 }
                 if (activeKey.action == KeyAction.BACKSPACE
                         && (longPressFired || repeatFired)
@@ -835,16 +855,18 @@ public final class KeyboardView extends View {
                 if (k == null) return false;
                 boolean voiceActive = k.action == KeyAction.SPACE && longPressFired;
                 boolean fired = longPressFired || repeatFired;
+                boolean hideTriggered = hideGestureTriggered;
                 clearTimers();
                 k.pressed = false;
                 activeKey = null;
                 longPressFired = false;
                 repeatFired = false;
                 backspaceClearTriggered = false;
+                hideGestureTriggered = false;
                 invalidate();
                 if (voiceActive) {
                     if (callbacks != null) callbacks.onVoiceEnd(lastTouchX, lastTouchY);
-                } else if (!fired) {
+                } else if (!fired && !hideTriggered) {
                     dispatch(k);
                 }
                 return true;
@@ -857,6 +879,7 @@ public final class KeyboardView extends View {
                 longPressFired = false;
                 repeatFired = false;
                 backspaceClearTriggered = false;
+                hideGestureTriggered = false;
                 if (activeKey != null) {
                     activeKey.pressed = false;
                     activeKey = null;
@@ -926,6 +949,9 @@ public final class KeyboardView extends View {
                 break;
             case INSERT_TEXT:
                 dispatchText(k.payload);
+                break;
+            case EQUALS:
+                callbacks.onEquals();
                 break;
             case OPEN_SYMBOL:
                 callbacks.onOpenSymbols();

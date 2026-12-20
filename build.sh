@@ -12,7 +12,7 @@ if [ -f "$HOME/.config/qingyu/signing.env" ]; then
   set +a
 fi
 
-VERSION=3.12.2
+VERSION=3.16.0
 OUT=dist/qingyu-ime-${VERSION}.apk
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 BT="${QINGYU_BUILD_TOOLS:-$SDK_ROOT/build-tools/34.0.0}"

@@ -388,6 +388,23 @@ public final class PinyinEngine {
         }
     }
 
+    /** Concatenated primary pinyin for Han text, or "" when any char is unknown. */
+    public String pinyinForText(String text) {
+        if (!ready || text == null || text.isEmpty()) return "";
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            CharEntry c = primaryChar.get(text.charAt(i));
+            if (c == null || c.pinyin == null || c.pinyin.isEmpty()) return "";
+            b.append(c.pinyin);
+        }
+        return b.toString();
+    }
+
+    /** T9 digits for Han text, or "" when its pinyin cannot be resolved. */
+    public String t9ForText(String text) {
+        return toT9(pinyinForText(text));
+    }
+
     /** Primary tone-marked reading for a character or short composed text. */
     public String readingForText(String text) {
         if (!ready || text == null || text.isEmpty()) return "";

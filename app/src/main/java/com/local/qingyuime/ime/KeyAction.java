@@ -19,5 +19,6 @@ public enum KeyAction {
     BACK,
     SYMBOL_MORE,
     SWITCH_IME,
-    CLEAR_COMPOSITION
+    CLEAR_COMPOSITION,
+    EQUALS
 }

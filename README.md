@@ -5,7 +5,7 @@
 语音默认使用安装包里自带的 SenseVoice 多语言中模型（中文/English/日本語/한국어）；俄/法/德/西中档使用按需下载的轻量 Vosk 模型，小/大语音模型和其余离线翻译模型也按需下载；简繁转换词典已内置；下载完成后识别/翻译都在本机完成（见隐私）。
 
 包名：`com.local.qingyuime`  
-版本：3.12.2  
+版本：3.16.0  
 ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 
 ## 基础使用说明
@@ -30,9 +30,11 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 ### 三、英文、标点与编辑
 
 - 英文 QWERTY：直接输入；单词拼错时会给出候选，点选会替换当前单词，不会悄悄改字。
-- 大写与删除：点一次 ⇧ 下一个字母大写，点两次大写锁定，再点一次取消；短按删除一字，长按连续删除，按住删除键向上滑可删除光标前全部文字。
+- 大写与删除：点一次 ⇧ 下一个字母大写，点两次大写锁定，再点一次取消；短按删除一字，长按连续删除；任意输入键（字母、九键、数字、符号、删除等）向下滑可收起键盘，按住删除键向上滑可删除光标前全部文字。
 - 符号与数字：符号页按常用、中文、英文、网络分类，支持左右滑动；123 页提供数字与运算符。
 - 剪贴板：支持复制、粘贴和本次会话历史；复制后出现一条可点击的剪贴板建议，只显示一次，密码框不显示。
+- 邮箱后缀：输入 `@` 后候选栏列出 `qq.com`、`gmail.com`、`163.com`、`outlook.com`、`foxmail.com` 等常用后缀；点选直接补全，选得越多越靠前。
+- 自定义输入：设置→「自定义输入」可填写自定义邮箱和自定义词汇；邮箱在 @ 后缀中优先显示，中文词在对应拼音/九键候选中优先显示，首次使用后转入正常词频和联想。
 - 智能标点：输入左括号会自动补全并停在中间；在空括号中间按删除会一次删掉一对；已有右括号时再次输入会跳过。
 
 ### 四、语音、翻译与模型
@@ -70,13 +72,15 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
   - 单次大写输入一个字母后自动恢复小写，锁定状态一直保留；
   - 中文 26 键下点 ⇧ 会切到英文并进入单次大写。
 - 删除：短按删一个字符（支持组合字符/emoji 边界），长按连续删除；长按删除键后
-  向上滑，会删除光标前的全部文字。
+  向上滑，会删除光标前的全部文字；任意按键向下滑可直接收起键盘，不会输入或删除字符（符号面板同样适用）。
 - 符号面板（1.3 起）：左侧是「常用 / 中文 / 英文 / 网络」分类栏，
   右侧是扁平 4×5 标点网格；左右滑动网格即可切换分类，不再用「更多」按钮。
   符号页会隐藏候选栏，底部保留「123」快捷与「返回」。分类数据在
   `SymbolPanelView` 中，常用页提供 20 个常用符号。
-- 数字与字符：123 数字页，含 `0-9 . 空格 符号 返回 回车`，并在左侧设置
-  `+ - × /` 运算符列（`*` 改成了乘号 `×`）。
+- 数字与字符：123 数字页，含 `0-9 . = 符号 返回 回车`，并在左侧设置
+  `+ - × /` 运算符列（`*` 改成了乘号 `×`）。原来的空格/语音键改为等号键：
+  第一次按输入 `=`，第二次按如果光标前是有效算式，会在 `=` 后补出计算结果；
+  支持小数、括号和加减乘除。
 - 剪贴板：复制选中文字；未选中时复制当前输入框全部文字；复制选中文字后会自动收起选区，紧接着第一次点「粘贴」也会生效（不会再用同样的选区内容替换一次）；粘贴；
   本次会话内的剪贴板历史面板（不落盘）。复制后会显示一条「剪贴板：…」建议：
   如果键盘已打开就立即显示，否则第一次打开键盘时显示；显示过一次后，再次点开输入框
@@ -228,8 +232,23 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
   整词学习。候选生成后按学习次数从高到低稳定排序，相同次数保留引擎原本顺序；
   再次输入同一拼音/九键串时，用过的词自然更靠前。计数会去抖写回
   `SharedPreferences`，最多保存约 4000 条，超出时先淘汰用得少的条目。
+- 邮箱后缀：在 26 键、九键、英文、数字或符号页，光标前最后一个字符是 `@` 时，
+  `ImeService.buildEmailCandidates()` 在候选栏展示常用邮箱后缀；`onCandidate()` 先处理
+  邮箱候选，点击后把后缀直接接在 `@` 后面。默认顺序为
+  `qq.com`、`gmail.com`、`163.com`、`outlook.com`、`foxmail.com`、`126.com`、`icloud.com`、`sina.com`；
+  每次点选在 `qingyu_learned / email_suffixes` 中累计次数，次数多的靠前，次数相同保持默认顺序。
+  密码/验证码输入框不展示邮箱联想。
+- 自定义输入：设置页的「自定义输入」卡片把邮箱列表保存在 `qingyu_prefs/custom_emails`，
+  把中文词/短语列表保存在 `qingyu_prefs/custom_words`。自定义邮箱会从完整地址中取 `@`
+  后面的域名；未使用过的自定义邮箱后缀在 `@` 候选里排最前，选中后计入
+  `email_suffixes` 的普通使用次数。自定义中文词用 `PinyinEngine.pinyinForText()`/
+  `t9ForText()` 得到拼音和九键串；未使用过的词在对应候选里优先置顶，在下一个字联想中
+  优先给出词内相邻字。选中后由 `recordLearned()`/`learnNextChars()` 转入普通词频和
+  相邻字联想，不再特殊优先。密码/验证码框不展示邮箱和自定义词建议。
 - 删除手势：`KeyboardView` 在删除键长按（420ms）并继续向上滑过阈值时触发
-  `onDeleteAllBeforeCursor`；长按本身的连续删除仍保留。服务先清掉自己的拼音组合，
+  `onDeleteAllBeforeCursor`；任意按键向下滑过阈值时触发 `onHideKeyboard()` 收起键盘，
+  并跳过松手时的字符输入/删除；长按本身的连续删除仍保留。符号面板的符号键同样支持向下滑收起。
+  服务先清掉自己的拼音组合，
   再用 `InputConnection` 分批删除光标前的文字，支持很长输入，且避免在分块边界拆开
   emoji 代理对。
 
@@ -303,7 +322,9 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
   左/中/右依次是「大写、该键的 hint 符号、小写」。手指不离开屏幕，左右滑动
   切换高亮项，松手提交；手指不动直接松手得到中间符号。
 - 数字页在 `buildNumbers()` 中用 5 列布局，前三行的第 1 列是填充占位；
-  `extraKeys` 在第 1 列叠放 4 个运算符，组成运算符列。
+  `extraKeys` 在第 1 列叠放 4 个运算符，组成运算符列。底行原空格/语音键改为
+  `=`；`onEquals()` 先提交等号，若光标前已有 `=` 且前面是合法算式则再把
+  `ArithmeticEvaluator` 的结果接在等号后面。算式支持 `+ - * / %`、括号、小数和一元负号。
 - 自动括号规则在 `ImeService.insertSmart()` 与 `deleteEmptyPair()` 中；使用
   `InputConnection` 的左右方向键把光标移入新括号对（兼容大多数 EditText）。
 
@@ -338,7 +359,7 @@ APK 应作为 GitHub Releases 附件发布。发布到 GitHub 前的完整风险
    classpath/d8 还包含 Vosk 0.3.75、JNA 5.13.0 和 ONNX Runtime Android 1.28.0 Java API；
 5. `zipalign` + `apksigner` 签名。
 
-3.12.2 的 APK 约 180MB；SenseVoice int8 模型原始约 229MB，APK 中压缩后约 160MB。首次使用
+3.16.0 的 APK 约 180MB；SenseVoice int8 模型原始约 229MB，APK 中压缩后约 160MB。首次使用
 语音时，应用把模型解压到私有目录再加载；小/大 Vosk 模型和离线翻译模型不随 APK 打包，由用户
 在设置页按需下载。语音模型只在内存中保留一份，切换语言/档位会重建识别器。
 
@@ -349,7 +370,7 @@ python3 tools/fetch_sensevoice.py       # 下载并校验模型，约 163MB 归�
 mkdir -p ~/.config/qingyu
 cp signing.env.example ~/.config/qingyu/signing.env
 chmod 600 ~/.config/qingyu/signing.env  # 编辑该文件，填真实 keystore 路径和口令
-./build.sh                              # 产物：dist/qingyu-ime-3.12.2.apk
+./build.sh                              # 产物：dist/qingyu-ime-3.16.0.apk
 ```
 
 没有发布密钥时，可以先生成一个放在仓库外的 keystore（`keytool` 会交互式询问口令）：
@@ -391,7 +412,10 @@ javac -encoding UTF-8 -d build/host \
   tools/NextCharCheck.java tools/ZhConvertCheck.java \
   app/src/main/java/com/local/qingyuime/model/OfflineModel.java \
   app/src/main/java/com/local/qingyuime/model/ModelCatalog.java \
-  tools/VoiceMediumCheck.java
+  tools/VoiceMediumCheck.java \
+  app/src/main/java/com/local/qingyuime/ime/ArithmeticEvaluator.java \
+  app/src/main/java/com/local/qingyuime/ime/EmailSuffixes.java \
+  tools/CalculatorCheck.java tools/EmailSuffixCheck.java
 java -cp build/host PinyinCheck
 java -cp build/host ShiftStateCheck
 java -cp build/host CorrectionCheck
@@ -402,6 +426,8 @@ java -cp build/host VoiceCommaCheck
 java -cp build/host NextCharCheck
 java -cp build/host ZhConvertCheck
 java -cp build/host VoiceMediumCheck
+java -cp build/host CalculatorCheck
+java -cp build/host EmailSuffixCheck
 ```
 
 `PinyinCheck` 当前覆盖：
@@ -432,6 +458,13 @@ java -cp build/host VoiceMediumCheck
 `tools/VoiceMediumCheck.java` 验证中模型语种解析：日语/韩语使用内置 SenseVoice，
 俄/法/德/西使用模型管理中可见的 Vosk 轻量中档模型。
 
+`tools/CalculatorCheck.java` 验证数字页等号键的算式解析：加减乘除、括号、小数和乘除号，
+除零/不完整表达式返回失败；同时检查取 `=` 前算式时遇到中文说明会停止。
+
+`tools/EmailSuffixCheck.java` 验证邮箱后缀默认顺序包含 QQ 邮箱和 Gmail，并验证选择次数
+多的后缀会排到最前、次数相同保持默认顺序，以及自定义邮箱后缀首次优先、使用后正常排序。
+`PinyinCheck` 还验证 `轻语输入法` 的 `qingyushurufa` 拼音和 `7464987487832` 九键串。
+
 翻译引擎在桌面用 Opus-MT 中英/英中 int8 模型做过烟测：`生活就像一盒巧克力。` →
 `Life is like a box of chocolate.`，`Life is like a box of chocolates.` →
 `生命就像一盒巧克力`；另验证了英文→法语、韩语→English 模型、中文→English→法语中转，
@@ -449,7 +482,7 @@ java -cp build/host VoiceMediumCheck
 
 ## 安装与启用
 
-1. 安装 `dist/qingyu-ime-3.12.2.apk`。
+1. 安装 `dist/qingyu-ime-3.16.0.apk`。
 2. 打开「轻语输入法」，点「启用轻语输入法」，在系统列表勾选；
 3. 返回点「选择当前输入法」，选中「轻语输入法」；
 4. 在设置页下方的测试输入框里测试。
@@ -470,6 +503,7 @@ java -cp build/host VoiceMediumCheck
 - 剪贴板历史只保存在内存，不写数据库，服务销毁即清空。
 - 个性化词频保存在本机 SharedPreferences（QingYu 自己的偏好文件），不联网。
   自动联想的「前字→后字」频率也单独保存在本机，不写入任何远程服务。
+  自定义邮箱后缀、自定义词汇和它们的使用次数也只保存在本机（`qingyu_prefs` / `qingyu_learned`），不联网。
 - 密码/验证码类输入框不显示、也不记录自动联想频率；输入法本身不会主动上传数据。
 
 ## 已知限制 / 后续可做
@@ -486,12 +520,12 @@ java -cp build/host VoiceMediumCheck
   噪音很大或几乎没有说话时，识别效果仍会下降。语音实时预览会边录边用当前累计音频
   重新解码，因此松手前看到的是阶段性结果，松手后的最终结果可能修正它。语音面板的「翻译」
   会先上屏语音并打开翻译页，由用户再选目标语言；「换行」会在识别文字后追加换行。
-- 3.12.2 安装包约 180MB（SenseVoice 模型在 APK 内压缩）；首次使用语音时还会在应用私有
+- 3.16.0 安装包约 180MB（SenseVoice 模型在 APK 内压缩）；首次使用语音时还会在应用私有
   目录占用约 229MB 解压空间。小/大 Vosk 模型（约 40MB–2GB/个）和翻译插件（约 113–227MB/个）
   需额外下载；大模型占用大量内存，低配设备可能加载很慢或失败。
 - 四个功能槽位都可单独配置；光标滑动区固定在 2、3 号键之间，不参与功能选择；
   光标滑动依赖宿主输入框响应左右方向键，个别自定义输入框可能不移动。
-- 3.12.2 的键盘高度实时预览、竖屏/横屏独立高度、候选栏输入时显示、简繁转换，以及语音模型下载/切换、Vosk 小/大模型、离线翻译模型下载与多语种翻译尚未完成本轮真机验收。
+- 3.16.0 的键盘高度实时预览、竖屏/横屏独立高度、候选栏输入时显示、简繁转换，以及语音模型下载/切换、Vosk 小/大模型、离线翻译模型下载与多语种翻译尚未完成本轮真机验收。
 - 为避免候选栏遮挡应用内文本框，候选栏显隐仍会改变输入法窗口高度；在部分应用中输入时输入框可能仍有轻微跳动。
 - 翻译离线模型必须先在设置里下载；中英互译模型双向约 227MB，其他双向语种插件约 205–227MB；韩语目前只有韩→English 单向插件（约 114MB）。
   非 English 语种之间的翻译会经 English 中转，需要先下载两个插件；首次加载模型和长文本
@@ -538,4 +572,4 @@ java -cp build/host VoiceMediumCheck
 
 ---
 
-版本：3.12.2
+版本：3.16.0

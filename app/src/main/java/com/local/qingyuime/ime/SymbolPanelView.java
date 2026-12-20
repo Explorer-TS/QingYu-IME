@@ -263,6 +263,15 @@ public final class SymbolPanelView extends View {
                 if (pressedCell >= 0 && !swiping) {
                     float dx = x - downX;
                     float dy = y - downY;
+                    // Swipe down on any symbol key hides the keyboard.
+                    float hideThreshold = Math.max(dp(28f * heightScale),
+                            dp(20f * heightScale));
+                    if (dy > hideThreshold && dy > Math.abs(dx) * 1.2f) {
+                        clearPressed();
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        if (callbacks != null) callbacks.onHideKeyboard();
+                        return true;
+                    }
                     float threshold = Math.max(dp(26f * heightScale), gridRect.width() * 0.07f);
                     if (Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
                         swiping = true;
