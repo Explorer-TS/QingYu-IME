@@ -9,9 +9,15 @@ public enum UtilityAction {
     HANDWRITING("手写"),
     CN_QWERTY("26键"),
     CN_T9("九键"),
+    CN_FOURTEEN("14键"),
+    CN_WUBI("五笔"),
+    EMOJI("表情"),
+    FLOATING("悬浮键盘"),
+    UNDO("撤回"),
     HIDE_KEYBOARD("收起键盘"),
     TRANSLATE("翻译"),
-    SETTINGS("设置");
+    SETTINGS("设置"),
+    NONE("无");
 
     public final String label;
 

@@ -3,6 +3,7 @@ package com.local.qingyuime;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import com.local.qingyuime.ime.ChineseLayout;
 import com.local.qingyuime.ime.UtilityAction;
 
 import java.util.ArrayList;
@@ -14,6 +15,10 @@ public final class Prefs {
     public static final String FILE = "qingyu_prefs";
     public static final String KEY_THEME = "theme_mode";
     public static final String KEY_HEIGHT = "height_percent";
+    public static final String KEY_FLOATING_SCALE = "floating_scale_percent";
+    public static final int DEFAULT_FLOATING_SCALE = 96;
+    public static final int MIN_FLOATING_SCALE = 60;
+    public static final int MAX_FLOATING_SCALE = 100;
     public static final String KEY_LANDSCAPE_HEIGHT = "landscape_height_percent";
     public static final String KEY_UTILITY_LEFT = "utility_left";
     public static final String KEY_UTILITY_RIGHT = "utility_right";
@@ -24,9 +29,18 @@ public final class Prefs {
             UtilityAction.SWITCH_IME, UtilityAction.TRANSLATE,
             UtilityAction.SETTINGS, UtilityAction.COPY
     };
+    public static final String[] KEY_TOP_UTILITY_SLOTS = {
+            "top_utility_slot_1", "top_utility_slot_2", "top_utility_slot_3",
+            "top_utility_slot_4", "top_utility_slot_5", "top_utility_slot_6"
+    };
+    private static final UtilityAction[] DEFAULT_TOP_UTILITY_SLOTS = {
+            UtilityAction.EMOJI, UtilityAction.COPY, UtilityAction.PASTE,
+            UtilityAction.FLOATING, UtilityAction.UNDO, UtilityAction.HIDE_KEYBOARD
+    };
     public static final String KEY_VOICE_LANGUAGE = "voice_language";
     public static final String KEY_CUSTOM_EMAILS = "custom_emails";
     public static final String KEY_CUSTOM_WORDS = "custom_words";
+    public static final String KEY_INPUT_MODE_ORDER = "input_mode_order";
     public static final String KEY_VOICE_TIER = "voice_model_tier";
 
     public static final String[] VOICE_LANGUAGES = {
@@ -40,6 +54,16 @@ public final class Prefs {
     public static final String[] VOICE_TIER_LABELS = {
             "小模型", "中模型", "大模型"
     };
+
+    /** Chinese input modes available to the mode-switch key. */
+    public static final ChineseLayout[] INPUT_MODES = {
+            ChineseLayout.QWERTY, ChineseLayout.T9, ChineseLayout.FOURTEEN,
+            ChineseLayout.WUBI, ChineseLayout.HANDWRITING
+    };
+    public static final String[] INPUT_MODE_LABELS = {
+            "中文拼音", "9键", "14键", "五笔", "手写"
+    };
+    private static final ChineseLayout[] DEFAULT_INPUT_MODE_ORDER = INPUT_MODES;
 
     public static final int THEME_SYSTEM = 0;
     public static final int THEME_LIGHT = 1;
@@ -55,6 +79,66 @@ public final class Prefs {
 
     public static SharedPreferences shared(Context context) {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    /** Ordered, de-duplicated modes used by the cycle-switch action. */
+    public static List<ChineseLayout> getInputModeOrder(Context context) {
+        List<ChineseLayout> out = new ArrayList<>();
+        String raw = shared(context).getString(KEY_INPUT_MODE_ORDER, "");
+        if (raw != null && !raw.isEmpty()) {
+            for (String part : raw.split(",")) {
+                ChineseLayout mode = parseInputMode(part.trim());
+                if (mode != null && !out.contains(mode)) out.add(mode);
+            }
+        }
+        if (out.isEmpty()) {
+            for (ChineseLayout mode : DEFAULT_INPUT_MODE_ORDER) out.add(mode);
+        }
+        return out;
+    }
+
+    public static void setInputModeOrder(Context context, String raw) {
+        List<ChineseLayout> out = new ArrayList<>();
+        if (raw != null) {
+            for (String line : raw.split("[\\n,，;；]+")) {
+                ChineseLayout mode = parseInputMode(line.trim());
+                if (mode != null && !out.contains(mode)) out.add(mode);
+            }
+        }
+        if (out.isEmpty()) {
+            for (ChineseLayout mode : DEFAULT_INPUT_MODE_ORDER) out.add(mode);
+        }
+        StringBuilder b = new StringBuilder();
+        for (ChineseLayout mode : out) {
+            if (b.length() > 0) b.append(',');
+            b.append(mode.name());
+        }
+        shared(context).edit().putString(KEY_INPUT_MODE_ORDER, b.toString()).apply();
+    }
+
+    public static String inputModeLabel(ChineseLayout mode) {
+        if (mode == null) return "";
+        for (int i = 0; i < INPUT_MODES.length; i++) {
+            if (INPUT_MODES[i] == mode) return INPUT_MODE_LABELS[i];
+        }
+        return mode.name();
+    }
+
+    private static ChineseLayout parseInputMode(String value) {
+        if (value == null || value.isEmpty()) return null;
+        for (int i = 0; i < INPUT_MODES.length; i++) {
+            if (INPUT_MODE_LABELS[i].equals(value)
+                    || INPUT_MODES[i].name().equalsIgnoreCase(value)) {
+                return INPUT_MODES[i];
+            }
+        }
+        if ("26".equals(value) || "26键".equals(value) || "拼音".equals(value)) {
+            return ChineseLayout.QWERTY;
+        }
+        if ("9".equals(value) || "九键".equals(value)) return ChineseLayout.T9;
+        if ("14".equals(value)) return ChineseLayout.FOURTEEN;
+        if ("5笔".equals(value) || "wubi".equalsIgnoreCase(value)) return ChineseLayout.WUBI;
+        return null;
     }
 
     public static int getThemeMode(Context context) {
@@ -167,6 +251,19 @@ public final class Prefs {
                 .apply();
     }
 
+    public static int getFloatingScalePercent(Context context) {
+        int value = shared(context).getInt(KEY_FLOATING_SCALE, DEFAULT_FLOATING_SCALE);
+        if (value < MIN_FLOATING_SCALE) value = MIN_FLOATING_SCALE;
+        if (value > MAX_FLOATING_SCALE) value = MAX_FLOATING_SCALE;
+        return value;
+    }
+
+    public static void setFloatingScalePercent(Context context, int percent) {
+        if (percent < MIN_FLOATING_SCALE) percent = MIN_FLOATING_SCALE;
+        if (percent > MAX_FLOATING_SCALE) percent = MAX_FLOATING_SCALE;
+        shared(context).edit().putInt(KEY_FLOATING_SCALE, percent).apply();
+    }
+
     public static UtilityAction getUtilityAction(Context context, String key,
                                                  UtilityAction fallback) {
         String name = shared(context).getString(key, fallback.name());
@@ -221,6 +318,31 @@ public final class Prefs {
     public static void setUtilitySlot(Context context, int index, UtilityAction action) {
         if (index < 0 || index >= KEY_UTILITY_SLOTS.length || action == null) return;
         setUtilityAction(context, KEY_UTILITY_SLOTS[index], action);
+    }
+
+    public static UtilityAction getTopUtilitySlot(Context context, int index) {
+        if (index < 0 || index >= KEY_TOP_UTILITY_SLOTS.length) return UtilityAction.NONE;
+        return getUtilityAction(context, KEY_TOP_UTILITY_SLOTS[index],
+                DEFAULT_TOP_UTILITY_SLOTS[index]);
+    }
+
+    public static UtilityAction[] getTopUtilitySlots(Context context) {
+        UtilityAction[] actions = new UtilityAction[KEY_TOP_UTILITY_SLOTS.length];
+        for (int i = 0; i < actions.length; i++) actions[i] = getTopUtilitySlot(context, i);
+        return actions;
+    }
+
+    public static void setTopUtilitySlot(Context context, int index, UtilityAction action) {
+        if (index < 0 || index >= KEY_TOP_UTILITY_SLOTS.length || action == null) return;
+        setUtilityAction(context, KEY_TOP_UTILITY_SLOTS[index], action);
+    }
+
+    public static void resetTopUtilitySlots(Context context) {
+        SharedPreferences.Editor e = shared(context).edit();
+        for (int i = 0; i < DEFAULT_TOP_UTILITY_SLOTS.length; i++) {
+            e.remove(KEY_TOP_UTILITY_SLOTS[i]);
+        }
+        e.apply();
     }
 
     public static void resetUtilitySlots(Context context) {

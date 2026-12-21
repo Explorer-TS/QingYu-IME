@@ -9,7 +9,7 @@ public class PinyinCheck {
     static int failed = 0;
     static EnglishDictionary english;
     static void expect(PinyinEngine e, boolean t9, String input, String first, String contains) {
-        List<Candidate> c = t9 ? e.candidatesForT9(input, 60) : e.candidatesForPinyin(input, 60);
+        List<Candidate> c = t9 ? e.candidatesForT9(input, 100) : e.candidatesForPinyin(input, 100);
         if (!t9 && english != null && english.isReady() && english.containsWord(input)) {
             List<Candidate> kept = new ArrayList<>();
             for (Candidate x : c) {
@@ -39,6 +39,15 @@ public class PinyinCheck {
         } else {
             System.out.println("OK  custom word pinyin/t9");
         }
+        if (!"bu".equals(e.fourteenForText("你"))) {
+            System.out.println("FAIL 14-key code " + e.fourteenForText("你"));
+            failed++;
+        } else {
+            List<Candidate> c14 = e.candidatesFor14("bu", 60);
+            boolean hasNi = c14.stream().anyMatch(x -> "你".equals(x.text));
+            System.out.println((hasNi ? "OK  " : "FAIL") + " 14-key bu -> " + c14);
+            if (!hasNi) failed++;
+        }
         expect(e, false, "ni", "你", null);
         expect(e, false, "nihao", "你好", "你");
         expect(e, false, "nihaoma", "你好吗", "你好吗");
@@ -49,6 +58,10 @@ public class PinyinCheck {
         expect(e, false, "zhongguo", "中国", null);
         expect(e, false, "xianzai", "现在", null);
         expect(e, false, "hello", "hello", null);
+        expect(e, false, "haode", "好的", null);
+        expect(e, false, "jian", null, "键");
+        expect(e, false, "chongzhi", "重置", null);
+        expect(e, false, "wenquxing", "文曲星", null);
         expect(e, false, "w", "我", "w");
         expect(e, false, "s", "是", "s");
         expect(e, false, "sh", "是", "sh");
@@ -57,7 +70,19 @@ public class PinyinCheck {
         expect(e, true, "64426", "你好", null);
         expect(e, true, "426", "好", null);
         expect(e, true, "64", "你", "米");
-        List<Candidate> step = e.candidatesForPinyin("nihaoshijie", 60);
+        List<Candidate> step = e.candidatesForPinyin("nihaoshijie", 100);
+        List<Candidate> wq = e.candidatesForPinyin("wenquxing", 100);
+        boolean wqTone = false, typoPresent = false;
+        for (Candidate x : wq) {
+            if ("文曲星".equals(x.text) && x.reading.contains("qǔ")) wqTone = true;
+            if ("闻曲星".equals(x.text)) typoPresent = true;
+        }
+        if (!wqTone || typoPresent) {
+            System.out.println("FAIL wenquxing tone/typo wq=" + wq);
+            failed++;
+        } else {
+            System.out.println("OK  wenquxing qǔ and no 闻曲星");
+        }
         boolean fullGuess = false;
         for (Candidate x : step) {
             if (x.consume == "nihaoshijie".length() && !x.text.equals("nihaoshijie")) {

@@ -17,6 +17,7 @@ public final class UtilityKeyView extends View {
     private UtilityAction action = UtilityAction.COPY;
     private UiPalette palette = UiPalette.DARK;
     private float heightScale = 1f;
+    private float iconScale = 1f;
 
     public UtilityKeyView(Context context) {
         super(context);
@@ -50,6 +51,11 @@ public final class UtilityKeyView extends View {
         invalidate();
     }
 
+    public void setIconScale(float scale) {
+        this.iconScale = Math.max(0.4f, scale);
+        invalidate();
+    }
+
     private float dp(float value) {
         return value * getResources().getDisplayMetrics().density;
     }
@@ -76,7 +82,7 @@ public final class UtilityKeyView extends View {
 
         float cx = getWidth() / 2f;
         float cy = getHeight() / 2f;
-        float s = Math.min(dp(24f * heightScale),
+        float s = Math.min(dp(24f * heightScale * iconScale),
                 Math.min(getWidth() * 0.58f, getHeight() * 0.62f));
         float stroke = Math.max(dp(1.6f), dp(2.1f * heightScale));
         paint.setColor(palette.icon);
@@ -106,6 +112,21 @@ public final class UtilityKeyView extends View {
             case CN_T9:
                 drawTextIcon(canvas, "九", cx, cy);
                 break;
+            case CN_FOURTEEN:
+                drawTextIcon(canvas, "14", cx, cy);
+                break;
+            case CN_WUBI:
+                drawTextIcon(canvas, "五", cx, cy);
+                break;
+            case EMOJI:
+                drawTextIcon(canvas, "😀", cx, cy);
+                break;
+            case FLOATING:
+                drawTextIcon(canvas, "浮", cx, cy);
+                break;
+            case UNDO:
+                drawUndo(canvas, cx, cy, s);
+                break;
             case HIDE_KEYBOARD:
                 drawHide(canvas, cx, cy, s);
                 break;
@@ -114,6 +135,8 @@ public final class UtilityKeyView extends View {
                 break;
             case SETTINGS:
                 drawSettings(canvas, cx, cy, s);
+                break;
+            case NONE:
                 break;
             default:
                 drawCopy(canvas, cx, cy, s);
@@ -171,6 +194,22 @@ public final class UtilityKeyView extends View {
                 cx + s * 0.34f, cy - s * 0.12f, paint);
         canvas.drawLine(cx - s * 0.34f, cy + s * 0.42f,
                 cx + s * 0.34f, cy + s * 0.42f, paint);
+    }
+
+    private void drawUndo(Canvas canvas, float cx, float cy, float s) {
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setColor(palette.icon);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        Path path = new Path();
+        path.moveTo(cx + s * 0.28f, cy + s * 0.30f);
+        path.cubicTo(cx + s * 0.42f, cy - s * 0.28f,
+                cx + s * 0.02f, cy - s * 0.48f, cx - s * 0.26f, cy - s * 0.28f);
+        canvas.drawPath(path, paint);
+        canvas.drawLine(cx - s * 0.26f, cy - s * 0.28f,
+                cx - s * 0.06f, cy - s * 0.46f, paint);
+        canvas.drawLine(cx - s * 0.26f, cy - s * 0.28f,
+                cx - s * 0.06f, cy - s * 0.10f, paint);
     }
 
     private void drawTranslate(Canvas canvas, float cx, float cy, float s) {

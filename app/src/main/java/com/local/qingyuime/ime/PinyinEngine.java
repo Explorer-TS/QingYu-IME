@@ -40,6 +40,8 @@ public final class PinyinEngine {
     private final Map<String, Map<String, Long>> nextCharWeights = new HashMap<>();
     private final Map<String, List<CharEntry>> charsByT9 = new HashMap<>();
     private final Map<String, List<WordEntry>> wordsByT9 = new HashMap<>();
+    private final Map<String, List<CharEntry>> charsBy14 = new HashMap<>();
+    private final Map<String, List<WordEntry>> wordsBy14 = new HashMap<>();
     private final Map<String, List<CharEntry>> fuzzyCharsByPinyin = new HashMap<>();
     private final Map<String, List<WordEntry>> fuzzyWordsByPinyin = new HashMap<>();
     private final Map<String, List<CharEntry>> fuzzyCharsByT9 = new HashMap<>();
@@ -146,6 +148,7 @@ public final class PinyinEngine {
             loadWords(wordsGzip);
             buildNextCharIndex();
             buildT9Index();
+            build14Index();
             buildFuzzyIndex();
             ready = true;
         } catch (IOException | RuntimeException e) {
@@ -405,6 +408,52 @@ public final class PinyinEngine {
         return toT9(pinyinForText(text));
     }
 
+    /** 14-key group code for Han text (QW/ER/TY/UI/OP ...), or "" when unknown. */
+    public String fourteenForText(String text) {
+        return to14(pinyinForText(text));
+    }
+
+    /** Maps a pinyin letter to its 14-key group; all 26 letters are covered. */
+    static String to14(String pinyin) {
+        if (pinyin == null || pinyin.isEmpty()) return "";
+        StringBuilder b = new StringBuilder(pinyin.length());
+        for (int i = 0; i < pinyin.length(); i++) {
+            char c = to14Letter(pinyin.charAt(i));
+            if (c == 0) return "";
+            b.append(c);
+        }
+        return b.toString();
+    }
+
+    private static char to14Letter(char c) {
+        switch (c) {
+            case 'q': case 'w': return 'q';
+            case 'e': case 'r': return 'e';
+            case 't': case 'y': return 't';
+            case 'u': case 'i': return 'u';
+            case 'o': case 'p': return 'o';
+            case 'a': case 's': return 'a';
+            case 'd': case 'f': return 'd';
+            case 'g': case 'h': return 'g';
+            case 'j': case 'k': return 'j';
+            case 'l': return 'l';
+            case 'z': case 'x': return 'z';
+            case 'c': case 'v': return 'c';
+            case 'b': case 'n': return 'b';
+            case 'm': return 'm';
+            default: return 0;
+        }
+    }
+
+    static boolean is14Code(String s) {
+        if (s == null || s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); i++) {
+            String one = String.valueOf(s.charAt(i));
+            if (to14(one).isEmpty() || !one.equals(to14(one))) return false;
+        }
+        return true;
+    }
+
     /** Primary tone-marked reading for a character or short composed text. */
     public String readingForText(String text) {
         if (!ready || text == null || text.isEmpty()) return "";
@@ -477,6 +526,70 @@ public final class PinyinEngine {
             }
         };
         for (Map.Entry<String, List<WordEntry>> e : wordsByT9.entrySet()) {
+            List<WordEntry> list = e.getValue();
+            Collections.sort(list, byFreq);
+            if (list.size() > 80) e.setValue(new ArrayList<>(list.subList(0, 80)));
+        }
+    }
+
+    private void build14Index() {
+        for (Map.Entry<String, List<CharEntry>> e : charsByPinyin.entrySet()) {
+            String code = to14(e.getKey());
+            if (code.isEmpty()) continue;
+            List<CharEntry> list = charsBy14.get(code);
+            if (list == null) {
+                list = new ArrayList<>();
+                charsBy14.put(code, list);
+            }
+            list.addAll(e.getValue());
+        }
+        Comparator<CharEntry> charOrder = new Comparator<CharEntry>() {
+            @Override
+            public int compare(CharEntry a, CharEntry b) {
+                if (a.primary != b.primary) return a.primary ? -1 : 1;
+                return Integer.compare(b.freq, a.freq);
+            }
+        };
+        for (Map.Entry<String, List<CharEntry>> e : charsBy14.entrySet()) {
+            Map<String, CharEntry> best = new LinkedHashMap<>();
+            for (CharEntry c : e.getValue()) {
+                CharEntry old = best.get(c.ch);
+                if (old == null || (c.primary && !old.primary)
+                        || (c.primary == old.primary && c.freq > old.freq)) {
+                    best.put(c.ch, c);
+                }
+            }
+            List<CharEntry> list = new ArrayList<>(best.values());
+            Collections.sort(list, charOrder);
+            if (list.size() > 120) list = new ArrayList<>(list.subList(0, 120));
+            e.setValue(list);
+        }
+        for (Map.Entry<String, List<WordEntry>> e : wordsByPinyin.entrySet()) {
+            String code = to14(e.getKey());
+            if (code.isEmpty()) continue;
+            List<WordEntry> list = wordsBy14.get(code);
+            if (list == null) {
+                list = new ArrayList<>();
+                wordsBy14.put(code, list);
+            }
+            for (WordEntry w : e.getValue()) {
+                boolean dup = false;
+                for (WordEntry old : list) {
+                    if (old.word.equals(w.word)) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup) list.add(w);
+            }
+        }
+        Comparator<WordEntry> byFreq = new Comparator<WordEntry>() {
+            @Override
+            public int compare(WordEntry a, WordEntry b) {
+                return Integer.compare(b.freq, a.freq);
+            }
+        };
+        for (Map.Entry<String, List<WordEntry>> e : wordsBy14.entrySet()) {
             List<WordEntry> list = e.getValue();
             Collections.sort(list, byFreq);
             if (list.size() > 80) e.setValue(new ArrayList<>(list.subList(0, 80)));
@@ -667,7 +780,7 @@ public final class PinyinEngine {
         List<CharEntry> single = charsByPinyin.get(s);
         List<WordEntry> words = wordsByPinyin.get(s);
         if (single != null) {
-            addChars(exact, seen, single, n, 28);
+            addChars(exact, seen, single, n, 80);
             addWords(exact, seen, words, n, 20);
         } else {
             // Whole known words come first. If the complete pinyin has no word,
@@ -676,7 +789,7 @@ public final class PinyinEngine {
             addWords(exact, seen, words, n, 22);
             List<CharEntry> wholePrefixChars = prefixCharsByPinyin.get(s);
             if (wholePrefixChars != null) {
-                addChars(exact, seen, wholePrefixChars, n, 30);
+                addChars(exact, seen, wholePrefixChars, n, 80);
             }
             if (n >= 2) {
                 String wordPrefix = longestWordPrefix(s, true);
@@ -826,7 +939,7 @@ public final class PinyinEngine {
         int n = digits.length();
         Set<String> seen = new HashSet<>();
         addWords(exact, seen, wordsByT9.get(digits), n, 24);
-        addChars(exact, seen, charsByT9.get(digits), n, 24);
+        addChars(exact, seen, charsByT9.get(digits), n, 60);
         if (n >= 2) {
             String wordPrefix = longestWordPrefix(digits, false);
             if (wordPrefix != null) {
@@ -835,12 +948,53 @@ public final class PinyinEngine {
         }
         String prefix = longestPrefix(digits, false);
         if (prefix != null) {
-            addChars(exact, seen, charsByT9.get(prefix), prefix.length(), 14);
+            addChars(exact, seen, charsByT9.get(prefix), prefix.length(), 30);
         }
         addRaw(exact, seen, digits, n);
         List<Candidate> corrections = new ArrayList<>();
         addFuzzyT9(corrections, new HashSet<String>(), digits, n);
         return mergeWithCorrections(exact, corrections, limit);
+    }
+
+    /** Candidate list for the 14-key QW/ER/... full-pinyin layout. */
+    public List<Candidate> candidatesFor14(String code, int limit) {
+        List<Candidate> exact = new ArrayList<>();
+        if (!ready || code == null || code.isEmpty() || !is14Code(code)) return exact;
+        int n = code.length();
+        Set<String> seen = new HashSet<>();
+        addWords(exact, seen, wordsBy14.get(code), n, 24);
+        addChars(exact, seen, charsBy14.get(code), n, 60);
+        if (n >= 2) {
+            String wordPrefix = longestWordPrefix14(code);
+            if (wordPrefix != null) {
+                addWords(exact, seen, wordsBy14.get(wordPrefix), wordPrefix.length(), 14);
+            }
+        }
+        String prefix = longestPrefix14(code);
+        if (prefix != null) {
+            addChars(exact, seen, charsBy14.get(prefix), prefix.length(), 30);
+        }
+        addRaw(exact, seen, code, n);
+        return exact.size() > limit ? new ArrayList<>(exact.subList(0, limit)) : exact;
+    }
+
+    private String longestWordPrefix14(String input) {
+        int n = input.length();
+        for (int end = n - 1; end >= 2; end--) {
+            String sub = input.substring(0, end);
+            if (wordsBy14.containsKey(sub)) return sub;
+        }
+        return null;
+    }
+
+    private String longestPrefix14(String input) {
+        int n = input.length();
+        int maxLen = Math.min(6, n - 1);
+        for (int len = maxLen; len >= 1; len--) {
+            String sub = input.substring(0, len);
+            if (charsBy14.containsKey(sub)) return sub;
+        }
+        return null;
     }
 
     private String longestWordPrefix(String input, boolean pinyin) {

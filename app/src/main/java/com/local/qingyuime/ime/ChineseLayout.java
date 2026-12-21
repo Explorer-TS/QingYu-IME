@@ -4,5 +4,7 @@ package com.local.qingyuime.ime;
 public enum ChineseLayout {
     QWERTY,
     T9,
+    FOURTEEN,
+    WUBI,
     HANDWRITING
 }

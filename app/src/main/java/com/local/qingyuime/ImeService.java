@@ -8,11 +8,17 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
+import android.view.Gravity;
+import android.view.Window;
+import android.view.WindowManager;
 import android.text.InputType;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -39,6 +45,7 @@ import com.local.qingyuime.ime.UtilityAction;
 import com.local.qingyuime.ime.VoiceText;
 import com.local.qingyuime.ime.VoskSpeech;
 import com.local.qingyuime.ime.VoicePanelView;
+import com.local.qingyuime.ime.WubiEngine;
 import com.local.qingyuime.ime.ZhVariantConverter;
 import com.local.qingyuime.model.ModelCatalog;
 import com.local.qingyuime.model.ModelStore;
@@ -72,6 +79,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private static final String TAG = "QingYuIME";
     private static final boolean DEBUG = false;
     private static final int MAX_HISTORY = 20;
+    private static final float DEFAULT_FLOATING_SCALE = 0.96f;
     private static final String HAND_PARAM = "mbv2_aug.int8.ncnn.param";
     private static final String HAND_BIN = "mbv2_aug.int8.ncnn.bin";
     private static final String HAND_CHARSET = "charset.json";
@@ -113,6 +121,18 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private final ShiftStateMachine shift = new ShiftStateMachine();
 
     private String composition = "";
+    /** Recent undoable edits: committed spaces and Backspace deletions. */
+    private final List<UndoAction> undoStack = new ArrayList<>();
+    private static final int MAX_UNDO_ACTIONS = 50;
+
+    private static final class UndoAction {
+        final boolean insertion;
+        final StringBuilder text = new StringBuilder();
+
+        UndoAction(boolean insertion) {
+            this.insertion = insertion;
+        }
+    }
     /** Insertion point within the Pinyin/T9 composition; 0..composition.length(). */
     private int pinyinCaret = 0;
     private List<Candidate> currentCandidates = Collections.emptyList();
@@ -172,6 +192,14 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private String translationEngineDirection;
     private volatile ZhVariantConverter zhVariantConverter;
 
+    private WubiEngine wubiEngine;
+    private boolean floating;
+    private boolean floatingPositionValid;
+    private float floatingScale = DEFAULT_FLOATING_SCALE;
+    private int floatingX;
+    private int floatingY;
+    private boolean wubiReady;
+    private String wubiError;
     private OfflineSpeech offlineSpeech;
     private VoskSpeech voskSpeech;
     private boolean voiceUsingVosk;
@@ -211,6 +239,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
         Prefs.shared(this).registerOnSharedPreferenceChangeListener(prefListener);
         learnedPrefs = getSharedPreferences(LEARNED_PREFS, MODE_PRIVATE);
         loadLearned();
+        floatingScale = Prefs.getFloatingScalePercent(this) / 100f;
         reloadCustomEntries();
         dictExecutor = Executors.newSingleThreadExecutor();
         handExecutor = Executors.newSingleThreadExecutor();
@@ -269,6 +298,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
             view = new ImeView(this, currentPalette());
             view.setInputCallbacks(this);
             view.setUtilitySlots(Prefs.getUtilitySlots(this));
+            view.setTopUtilitySlots(Prefs.getTopUtilitySlots(this));
         } else if (view.getParent() != null) {
             // The framework can call onCreateInputView again after recreating
             // the keyboard window. Reusing the cached root is fine, but it must
@@ -292,6 +322,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
     }
 
     @Override
+    public void onWindowShown() {
+        super.onWindowShown();
+        if (floating) applyFloatingWindow();
+    }
+
+    @Override
     public boolean onEvaluateFullscreenMode() {
         return false;
     }
@@ -299,6 +335,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     @Override
     public void onStartInput(EditorInfo attribute, boolean restarting) {
         super.onStartInput(attribute, restarting);
+        undoStack.clear();
         if (attribute != null) {
             numericField = isNumericType(attribute.inputType);
         }
@@ -363,8 +400,11 @@ public final class ImeService extends InputMethodService implements InputCallbac
         view.setPalette(palette);
         boolean landscape = getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
-        view.setHeightScale(Prefs.getHeightPercent(this, landscape) / 100f);
+        view.setHeightScale(effectiveHeightScale(landscape));
         view.setUtilitySlots(Prefs.getUtilitySlots(this));
+        view.setTopUtilitySlots(Prefs.getTopUtilitySlots(this));
+        view.setFloatingScalePercent(Prefs.getFloatingScalePercent(this));
+        if (floating) applyFloatingWindow();
         preloadOfflineSpeech();
         refreshAll();
     }
@@ -377,6 +417,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
         cancelVoiceInput();
         finalizeCompositionForModeSwitch();
         resetCompositionState();
+        undoStack.clear();
         shift.reset();
         panelPage = null;
         translateSeq++;
@@ -440,6 +481,15 @@ public final class ImeService extends InputMethodService implements InputCallbac
         } catch (Throwable t) {
             englishError = shortError(t);
             Log.e(TAG, "english dictionary load failed", t);
+        }
+        try (InputStream wubi = getAssets().open("dict/wubi.tsv.gz")) {
+            WubiEngine e = new WubiEngine();
+            e.load(wubi);
+            wubiEngine = e;
+            wubiReady = true;
+        } catch (Throwable t) {
+            wubiError = shortError(t);
+            Log.e(TAG, "wubi dictionary load failed", t);
         }
         try {
             zhVariantConverter = loadZhVariantConverter();
@@ -961,6 +1011,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (panelPage != null) return panelPage;
         if (englishMode) return Page.EN_QWERTY;
         if (cnLayout == ChineseLayout.T9) return Page.T9;
+        if (cnLayout == ChineseLayout.FOURTEEN) return Page.FOURTEEN;
+        if (cnLayout == ChineseLayout.WUBI) return Page.WUBI;
         if (cnLayout == ChineseLayout.HANDWRITING) return Page.HANDWRITING;
         return Page.CN_QWERTY;
     }
@@ -986,12 +1038,14 @@ public final class ImeService extends InputMethodService implements InputCallbac
             return;
         }
         Page page = currentPage();
-        if (page == Page.CN_QWERTY || page == Page.T9) {
+        if (page == Page.CN_QWERTY || page == Page.T9 || page == Page.FOURTEEN) {
             if (!composition.isEmpty()) {
                 if (engineReady && engine != null) {
                     List<Candidate> found = page == Page.CN_QWERTY
-                            ? engine.candidatesForPinyin(composition, 50)
-                            : engine.candidatesForT9(composition, 50);
+                            ? engine.candidatesForPinyin(composition, 100)
+                            : page == Page.T9
+                            ? engine.candidatesForT9(composition, 100)
+                            : engine.candidatesFor14(composition, 100);
                     if (page == Page.CN_QWERTY && isEnglishWord(composition)) {
                         List<Candidate> kept = new ArrayList<>();
                         for (Candidate candidate : found) {
@@ -1002,7 +1056,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
                         }
                         found = kept;
                     }
-                    String mode = page == Page.CN_QWERTY ? "26" : "9";
+                    String mode = page == Page.CN_QWERTY ? "26"
+                            : page == Page.T9 ? "9" : "14";
                     found = injectLearnedCandidates(found, mode, composition);
                     found = applyContextRanking(found,
                             committedBefore(8), committedAfter(8));
@@ -1026,12 +1081,46 @@ public final class ImeService extends InputMethodService implements InputCallbac
                     currentCandidates = predictions;
                     // Keep the pinyin row's height (with no text) so associative
                     // characters stay in the candidate row, not the upper strip.
-                    view.setCandidates(predictions, " ", null);
+                    view.setCandidates(predictions, " ", null, true);
                 } else {
                     currentCandidates = Collections.emptyList();
                     view.setCandidates(Collections.emptyList(), "",
                             page == Page.T9 ? "九键拼音：按 2-9 输入拼音，空格选首选"
+                                    : page == Page.FOURTEEN
+                                    ? "14键全拼：按字母键输入拼音后点候选字"
                                     : "26键全拼：输入拼音后点候选字");
+                }
+            }
+        } else if (page == Page.WUBI) {
+            currentCandidates = Collections.emptyList();
+            if (!composition.isEmpty()) {
+                if (wubiReady && wubiEngine != null) {
+                    List<Candidate> found = wubiEngine.candidatesForCode(composition, 50);
+                    found = injectLearnedCandidates(found, "wubi", composition);
+                    found = applyContextRanking(found,
+                            committedBefore(8), committedAfter(8));
+                    found = applyLearnedRanking(found, "wubi", composition);
+                    if (found.size() > 50) {
+                        found = new ArrayList<>(found.subList(0, 50));
+                    }
+                    currentCandidates = found;
+                    view.setCandidates(found, composition,
+                            found.isEmpty() ? "五笔：无此编码" : null);
+                } else {
+                    currentCandidates = Collections.emptyList();
+                    view.setCandidates(Collections.emptyList(), composition,
+                            wubiError != null ? "五笔词库加载失败：" + wubiError
+                                    : "五笔词库加载中…");
+                }
+            } else {
+                List<Candidate> predictions = buildNextCharCandidates();
+                if (!predictions.isEmpty()) {
+                    nextCharCandidates = predictions;
+                    currentCandidates = predictions;
+                    view.setCandidates(predictions, " ", null, true);
+                } else {
+                    currentCandidates = Collections.emptyList();
+                    view.setCandidates(Collections.emptyList(), "", "五笔：输入编码后选字");
                 }
             }
         } else if (page == Page.HANDWRITING) {
@@ -1055,7 +1144,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 if (!predictions.isEmpty()) {
                     nextCharCandidates = predictions;
                     currentCandidates = predictions;
-                    view.setCandidates(predictions, " ", null);
+                    view.setCandidates(predictions, " ", null, true);
                 } else {
                     view.setCandidates(Collections.emptyList(), "", hint);
                 }
@@ -1091,6 +1180,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
         } else if (page == Page.NUMBER) {
             currentCandidates = Collections.emptyList();
             view.setCandidates(Collections.emptyList(), "", "数字与常用符号 · 点「返回」回到键盘");
+        } else if (page == Page.EMOJI) {
+            currentCandidates = Collections.emptyList();
+            view.setCandidates(Collections.emptyList(), "", "");
         } else if (page == Page.TRANSLATE) {
             currentCandidates = Collections.emptyList();
             view.setCandidates(Collections.emptyList(), "", "翻译：自动识别原文");
@@ -1111,6 +1203,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private List<Candidate> buildEmailCandidates() {
         Page page = currentPage();
         if (page != Page.CN_QWERTY && page != Page.T9
+                && page != Page.FOURTEEN && page != Page.WUBI
                 && page != Page.EN_QWERTY && page != Page.NUMBER
                 && page != Page.SYMBOL) {
             return Collections.emptyList();
@@ -1142,7 +1235,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (learnedScore("26", pinyin, word) > 0) return false;
         if (engine == null) return true;
         String t9 = engine.t9ForText(word);
-        return t9.isEmpty() || learnedScore("9", t9, word) == 0;
+        if (!t9.isEmpty() && learnedScore("9", t9, word) > 0) return false;
+        String fourteen = engine.fourteenForText(word);
+        return fourteen.isEmpty() || learnedScore("14", fourteen, word) == 0;
     }
 
     /** Unused custom words whose pinyin/T9 exactly matches the current composition. */
@@ -1159,7 +1254,11 @@ public final class ImeService extends InputMethodService implements InputCallbac
             if (word == null || word.isEmpty()) continue;
             String pinyin = engine.pinyinForText(word);
             if (pinyin.isEmpty() || !customWordIsUnused(word, pinyin)) continue;
-            String key = "26".equals(mode) ? pinyin : engine.t9ForText(word);
+            String key;
+            if ("26".equals(mode)) key = pinyin;
+            else if ("9".equals(mode)) key = engine.t9ForText(word);
+            else if ("14".equals(mode)) key = engine.fourteenForText(word);
+            else continue;
             if (key.isEmpty() || !key.equals(input)) continue;
             out.add(new Candidate(word, input.length(), false,
                     engine.readingForText(word)));
@@ -1212,7 +1311,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (!nextPredictionsActive || englishMode) return Collections.emptyList();
         Page page = currentPage();
         if (view != null && view.hasClipboardSuggestion()
-                && (page == Page.CN_QWERTY || page == Page.T9 || page == Page.EN_QWERTY)) {
+                && (page == Page.CN_QWERTY || page == Page.T9
+                || page == Page.FOURTEEN || page == Page.WUBI
+                || page == Page.EN_QWERTY)) {
             return Collections.emptyList();
         }
         EditorInfo info = getCurrentInputEditorInfo();
@@ -1364,7 +1465,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
             case EditorInfo.IME_ACTION_NEXT:
                 return "下一项";
             case EditorInfo.IME_ACTION_DONE:
-                return "完成";
+                return "回车";
             case EditorInfo.IME_ACTION_PREVIOUS:
                 return "上一项";
             default:
@@ -1378,6 +1479,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     private void commitDirect(CharSequence text) {
         if (text == null || text.length() == 0) return;
+        clearUndoHistory();
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         ic.commitText(text, 1);
@@ -1408,6 +1510,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     /** Insert at the freely movable Pinyin/T9 caret. */
     private void insertAtPinyinCaret(char c) {
+        clearUndoHistory();
         cancelManualBuild();
         if (pinyinCaret < 0 || pinyinCaret > composition.length()) {
             pinyinCaret = composition.length();
@@ -1420,7 +1523,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private void syncPinyinCaretUi() {
         if (view == null) return;
         Page page = currentPage();
-        if ((page == Page.CN_QWERTY || page == Page.T9) && !composition.isEmpty()) {
+        if ((page == Page.CN_QWERTY || page == Page.T9
+                || page == Page.FOURTEEN || page == Page.WUBI)
+                && !composition.isEmpty()) {
             view.setCompositionCaret(pinyinCaret);
         } else {
             view.setCompositionCaret(-1);
@@ -1438,7 +1543,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
         InputConnection ic = getCurrentInputConnection();
         String text;
         Page page = currentPage();
-        if ((page == Page.CN_QWERTY || page == Page.T9)
+        if ((page == Page.CN_QWERTY || page == Page.T9
+                || page == Page.FOURTEEN || page == Page.WUBI)
                 && !currentCandidates.isEmpty()
                 && currentCandidates.get(0).consume >= composition.length()) {
             text = currentCandidates.get(0).text;
@@ -1486,7 +1592,11 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 : (ei.imeOptions & EditorInfo.IME_MASK_ACTION);
         boolean hasAction = action != EditorInfo.IME_ACTION_NONE
                 && action != EditorInfo.IME_ACTION_UNSPECIFIED;
-        if (!hasAction && multiline && ic != null) {
+        // Many single-line fields request IME_ACTION_DONE. That key used to be
+        // labelled "完成" and often did nothing in this IME. Treat it as a
+        // normal Return key and insert a newline instead.
+        if (((!hasAction && multiline) || action == EditorInfo.IME_ACTION_DONE)
+                && ic != null) {
             ic.commitText("\n", 1);
         } else {
             sendDefaultEditorAction(true);
@@ -1498,6 +1608,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (ic == null) return;
         CharSequence selected = ic.getSelectedText(0);
         if (selected != null && selected.length() > 0) {
+            recordDeletedText(selected);
             // Some hosts implement deleteSurroundingText() as "delete around
             // the selection, excluding the selected range". Replacing the
             // selection with empty text is the reliable way to make Backspace
@@ -1519,6 +1630,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
             int end = before.length();
             int prev = it.preceding(end);
             if (prev != BreakIterator.DONE) units = end - prev;
+        }
+        if (before != null && before.length() >= units) {
+            recordDeletedText(before.subSequence(before.length() - units, before.length()));
         }
         ic.deleteSurroundingText(units, 0);
     }
@@ -1577,6 +1691,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private void insertSmart(String text) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        clearUndoHistory();
         if (text != null && text.length() == 1) {
             char c = text.charAt(0);
             CharSequence selection = ic.getSelectedText(0);
@@ -1611,6 +1726,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
             char open = before.charAt(0);
             char close = after.charAt(0);
             if (closingFor(open) == close) {
+                recordDeletedText(new String(new char[]{open, close}));
                 ic.deleteSurroundingText(1, 1);
                 return true;
             }
@@ -1641,7 +1757,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
             }
             return;
         }
-        if (page == Page.CN_QWERTY) {
+        if (page == Page.CN_QWERTY || page == Page.FOURTEEN || page == Page.WUBI) {
             insertAtPinyinCaret(c);
             updateHostAndCandidates();
         }
@@ -1661,7 +1777,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
     public void onShift() {
         Page page = currentPage();
         debug("onShift page=" + page + " english=" + englishMode + " shift=" + shift.get());
-        if (page != Page.CN_QWERTY && page != Page.EN_QWERTY) return;
+        if (page != Page.CN_QWERTY && page != Page.EN_QWERTY
+                && page != Page.FOURTEEN && page != Page.WUBI) return;
         if (!englishMode) {
             finalizeCompositionForModeSwitch();
             clearLeavingHandwriting();
@@ -1680,7 +1797,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
         clearVoicePeriodPending();
         debug("onBackspace page=" + currentPage() + " composition=" + composition
                 + " shift=" + shift.get());
-        if (!composition.isEmpty() && (currentPage() == Page.CN_QWERTY || currentPage() == Page.T9)) {
+        if (!composition.isEmpty() && (currentPage() == Page.CN_QWERTY
+                || currentPage() == Page.T9 || currentPage() == Page.FOURTEEN
+                || currentPage() == Page.WUBI)) {
+            clearUndoHistory();
             cancelManualBuild();
             if (pinyinCaret < 0 || pinyinCaret > composition.length()) {
                 pinyinCaret = composition.length();
@@ -1697,6 +1817,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
             if (currentPage() == Page.EN_QWERTY
                     || currentPage() == Page.CN_QWERTY
                     || currentPage() == Page.T9
+                    || currentPage() == Page.FOURTEEN
+                    || currentPage() == Page.WUBI
                     || currentPage() == Page.HANDWRITING) {
                 updateCandidatesUi();
             }
@@ -1706,9 +1828,67 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (currentPage() == Page.EN_QWERTY
                 || currentPage() == Page.CN_QWERTY
                 || currentPage() == Page.T9
+                || currentPage() == Page.FOURTEEN
+                || currentPage() == Page.WUBI
                 || currentPage() == Page.HANDWRITING) {
             updateCandidatesUi();
         }
+    }
+
+    @Override
+    public void onUndo() {
+        dismissClipboardSuggestion();
+        clearVoicePeriodPending();
+        if (undoStack.isEmpty()) {
+            Toast.makeText(this, "没有可撤回的内容", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        if (!composition.isEmpty() || hostComposingActive) {
+            finalizeCompositionForModeSwitch();
+        }
+        UndoAction action = undoStack.remove(undoStack.size() - 1);
+        if (action.insertion) {
+            ic.deleteSurroundingText(action.text.length(), 0);
+        } else {
+            ic.commitText(action.text.toString(), 1);
+        }
+        updateCandidatesUi();
+    }
+
+    private void recordDeletedText(CharSequence text) {
+        if (text == null || text.length() == 0) return;
+        UndoAction top = undoStack.isEmpty() ? null : undoStack.get(undoStack.size() - 1);
+        if (top != null && !top.insertion) {
+            top.text.insert(0, text);
+            if (top.text.length() > 200000) top.text.setLength(200000);
+        } else {
+            UndoAction action = new UndoAction(false);
+            action.text.append(text);
+            undoStack.add(action);
+            trimUndoStack();
+        }
+    }
+
+    private void commitUndoableSpace() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        ic.commitText(" ", 1);
+        UndoAction action = new UndoAction(true);
+        action.text.append(' ');
+        undoStack.add(action);
+        trimUndoStack();
+    }
+
+    private void trimUndoStack() {
+        while (undoStack.size() > MAX_UNDO_ACTIONS) {
+            undoStack.remove(0);
+        }
+    }
+
+    private void clearUndoHistory() {
+        undoStack.clear();
     }
 
     @Override
@@ -1733,6 +1913,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
         // Delete the text before the caret in safe chunks so very long fields
         // do not have to copy the whole document in one call.
         int rounds = 0;
+        StringBuilder removed = new StringBuilder();
         while (rounds++ < 250) {
             CharSequence before = ic.getTextBeforeCursor(8192, 0);
             if (before == null) {
@@ -1744,8 +1925,11 @@ public final class ImeService extends InputMethodService implements InputCallbac
             // Never cut a surrogate pair at a chunk boundary.
             if (len > 1 && Character.isHighSurrogate(before.charAt(len - 1))) len--;
             if (len <= 0) break;
+            removed.insert(0, before.subSequence(len == before.length() ? 0 : before.length() - len,
+                    before.length()));
             ic.deleteSurroundingText(len, 0);
         }
+        recordDeletedText(removed);
         currentCandidates = Collections.emptyList();
         updateCandidatesUi();
         Toast.makeText(this, "已删除光标前的文字", Toast.LENGTH_SHORT).show();
@@ -1763,15 +1947,18 @@ public final class ImeService extends InputMethodService implements InputCallbac
             return;
         }
         if (page == Page.EN_QWERTY) {
-            commitDirect(" ");
+            commitUndoableSpace();
             updateCandidatesUi();
             return;
         }
-        if ((page == Page.CN_QWERTY || page == Page.T9) && !composition.isEmpty()) {
+        if ((page == Page.CN_QWERTY || page == Page.T9
+                || page == Page.FOURTEEN || page == Page.WUBI)
+                && !composition.isEmpty()) {
             if (!currentCandidates.isEmpty()) {
                 applyCandidate(currentCandidates.get(0));
             } else {
                 String raw = composition;
+                clearUndoHistory();
                 cancelManualBuild();
                 composition = "";
                 pinyinCaret = 0;
@@ -1783,7 +1970,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
             }
             return;
         }
-        commitDirect(" ");
+        commitUndoableSpace();
         updateCandidatesUi();
     }
 
@@ -1791,6 +1978,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     public void onEnter() {
         dismissClipboardSuggestion();
         clearVoicePeriodPending();
+        clearUndoHistory();
         Page page = currentPage();
         if (page == Page.HANDWRITING) {
             onHandwritingEnter();
@@ -1836,6 +2024,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     public void onEquals() {
         dismissClipboardSuggestion();
         clearVoicePeriodPending();
+        clearUndoHistory();
         finalizeCompositionForModeSwitch();
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
@@ -1865,7 +2054,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
     public void onPinyinTap(int index) {
         clearVoicePeriodPending();
         Page page = currentPage();
-        if (page != Page.CN_QWERTY && page != Page.T9) return;
+        if (page != Page.CN_QWERTY && page != Page.T9
+                && page != Page.FOURTEEN && page != Page.WUBI) return;
         cancelManualBuild();
         if (index < 0) index = 0;
         if (index > composition.length()) index = composition.length();
@@ -1878,7 +2068,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
         clearVoicePeriodPending();
         if (direction == 0) return;
         Page page = currentPage();
-        if (!composition.isEmpty() && (page == Page.CN_QWERTY || page == Page.T9)) {
+        if (!composition.isEmpty() && (page == Page.CN_QWERTY || page == Page.T9
+                || page == Page.FOURTEEN || page == Page.WUBI)) {
             int next = pinyinCaret + (direction < 0 ? -1 : 1);
             if (next < 0) next = 0;
             if (next > composition.length()) next = composition.length();
@@ -1889,7 +2080,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
             return;
         }
         if (page != Page.EN_QWERTY && page != Page.CN_QWERTY
-                && page != Page.T9 && page != Page.HANDWRITING) return;
+                && page != Page.T9 && page != Page.FOURTEEN
+                && page != Page.WUBI && page != Page.HANDWRITING) return;
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         sendArrow(ic, direction < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -1998,6 +2190,30 @@ public final class ImeService extends InputMethodService implements InputCallbac
     }
 
     @Override
+    public void onOpenCnFourteen() {
+        if (!englishMode && panelPage == null && cnLayout == ChineseLayout.FOURTEEN) return;
+        leaveCurrentPageForSwitch();
+        englishMode = false;
+        panelPage = null;
+        cnLayout = ChineseLayout.FOURTEEN;
+        resetShift();
+        if (view != null) view.clearHandwriting();
+        refreshAll();
+    }
+
+    @Override
+    public void onOpenCnWubi() {
+        if (!englishMode && panelPage == null && cnLayout == ChineseLayout.WUBI) return;
+        leaveCurrentPageForSwitch();
+        englishMode = false;
+        panelPage = null;
+        cnLayout = ChineseLayout.WUBI;
+        resetShift();
+        if (view != null) view.clearHandwriting();
+        refreshAll();
+    }
+
+    @Override
     public void onBack() {
         if (panelPage == null) return;
         if (panelPage == Page.TRANSLATE) {
@@ -2018,15 +2234,28 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     @Override
     public void onSwitchInputMode() {
-        // The bottom action switches between Chinese input *modes*, not
-        // between installed IMEs. English has its own language toggle key.
+        // The bottom action cycles the enabled Chinese modes in the order
+        // configured in Settings; English has its own language toggle.
+        List<ChineseLayout> order = Prefs.getInputModeOrder(this);
+        if (order.isEmpty()) order.add(ChineseLayout.QWERTY);
         if (englishMode || panelPage != null) {
-            onOpenCnQwerty();
+            openChineseMode(order.get(0));
             return;
         }
-        if (cnLayout == ChineseLayout.QWERTY) {
+        int index = order.indexOf(cnLayout);
+        ChineseLayout next = index < 0
+                ? order.get(0) : order.get((index + 1) % order.size());
+        openChineseMode(next);
+    }
+
+    private void openChineseMode(ChineseLayout layout) {
+        if (layout == ChineseLayout.T9) {
             onOpenCnT9();
-        } else if (cnLayout == ChineseLayout.T9) {
+        } else if (layout == ChineseLayout.FOURTEEN) {
+            onOpenCnFourteen();
+        } else if (layout == ChineseLayout.WUBI) {
+            onOpenCnWubi();
+        } else if (layout == ChineseLayout.HANDWRITING) {
             onOpenHandwriting();
         } else {
             onOpenCnQwerty();
@@ -2057,6 +2286,26 @@ public final class ImeService extends InputMethodService implements InputCallbac
     }
 
     @Override
+    public void onCandidateBack() {
+        dismissClipboardSuggestion();
+        clearVoicePeriodPending();
+        cancelManualBuild();
+        nextCharCandidates = Collections.emptyList();
+        nextPredictionsActive = false;
+        currentCandidates = Collections.emptyList();
+        if (!composition.isEmpty() || hostComposingActive) {
+            composition = "";
+            pinyinCaret = 0;
+            if (hostComposingActive) {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic != null) ic.setComposingText("", 1);
+                hostComposingActive = false;
+            }
+        }
+        updateCandidatesUi();
+    }
+
+    @Override
     public void onCandidate(Candidate candidate) {
         dismissClipboardSuggestion();
         clearVoicePeriodPending();
@@ -2077,7 +2326,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
             applyEnglishCandidate(candidate);
             return;
         }
-        if (currentPage() != Page.CN_QWERTY && currentPage() != Page.T9) return;
+        if (currentPage() != Page.CN_QWERTY && currentPage() != Page.T9
+                && currentPage() != Page.FOURTEEN && currentPage() != Page.WUBI) return;
         if (composition.isEmpty()) {
             if (!nextCharCandidates.isEmpty()) applyNextCharCandidate(candidate);
             return;
@@ -2115,9 +2365,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     private void applyCandidate(Candidate candidate) {
         if (composition.isEmpty()) return;
+        clearUndoHistory();
         int consume = Math.min(candidate.consume, composition.length());
         if (consume <= 0) return;
-        String mode = currentPage() == Page.CN_QWERTY ? "26" : "9";
+        String mode = currentPage() == Page.CN_QWERTY ? "26"
+                : currentPage() == Page.T9 ? "9"
+                : currentPage() == Page.FOURTEEN ? "14" : "wubi";
         if (manualInput == null && consume < composition.length()
                 && composition.length() <= MANUAL_MAX) {
             manualInput = composition;
@@ -2299,7 +2552,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
         }
         Page page = currentPage();
         if (text != null && !text.trim().isEmpty() && composition.isEmpty()
-                && (page == Page.CN_QWERTY || page == Page.T9 || page == Page.EN_QWERTY)) {
+                && (page == Page.CN_QWERTY || page == Page.T9
+                || page == Page.FOURTEEN || page == Page.WUBI
+                || page == Page.EN_QWERTY)) {
             // The paste offer takes precedence over idle next-character
             // predictions; typing will dismiss it and resume normal candidates.
             nextCharCandidates = Collections.emptyList();
@@ -2409,6 +2664,95 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (current != null && !current.isEmpty()) rememberClip(current);
         refreshAll();
         reloadClipboardPanel();
+    }
+
+    private float effectiveHeightScale(boolean landscape) {
+        float base = Prefs.getHeightPercent(this, landscape) / 100f;
+        return floating ? base * floatingScale : base;
+    }
+
+    @Override
+    public void onFloatingChanged(boolean on) {
+        floating = on;
+        floatingPositionValid = false;
+        if (view != null) {
+            view.setFloating(on);
+            view.setFloatingScalePercent(Prefs.getFloatingScalePercent(this));
+            boolean landscape = getResources().getConfiguration().orientation
+                    == Configuration.ORIENTATION_LANDSCAPE;
+            view.setHeightScale(effectiveHeightScale(landscape));
+            view.post(this::applyFloatingWindow);
+        }
+        applyFloatingWindow();
+    }
+
+    @Override
+    public void onFloatingResize(int deltaPercent) {
+        if (!floating) return;
+        int current = Prefs.getFloatingScalePercent(this);
+        int next = Math.max(Prefs.MIN_FLOATING_SCALE,
+                Math.min(Prefs.MAX_FLOATING_SCALE, current + deltaPercent));
+        if (next == current) return;
+        Prefs.setFloatingScalePercent(this, next);
+        floatingScale = next / 100f;
+        if (view != null) {
+            view.setFloatingScalePercent(next);
+            boolean landscape = getResources().getConfiguration().orientation
+                    == Configuration.ORIENTATION_LANDSCAPE;
+            view.setHeightScale(effectiveHeightScale(landscape));
+            view.post(this::applyFloatingWindow);
+        }
+    }
+
+    @Override
+    public void onFloatingMove(int dx, int dy) {
+        if (!floating) return;
+        floatingX += dx;
+        floatingY += dy;
+        floatingPositionValid = true;
+        applyFloatingWindow();
+    }
+
+    private void applyFloatingWindow() {
+        Window window = getWindow() == null ? null : getWindow().getWindow();
+        if (window == null) return;
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        WindowManager.LayoutParams lp = window.getAttributes();
+        if (floating) {
+            int width = Math.round(dm.widthPixels * floatingScale);
+            lp.gravity = Gravity.TOP | Gravity.START;
+            lp.width = width;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            int height = view == null ? 0 : view.getHeight();
+            if (height <= 0) height = dm.heightPixels / 2;
+            if (!floatingPositionValid) {
+                floatingX = Math.max(0, dm.widthPixels - width - Math.round(8 * dm.density));
+                floatingY = Math.max(0, dm.heightPixels - height - Math.round(24 * dm.density));
+                floatingPositionValid = true;
+            }
+            floatingX = Math.max(0, Math.min(floatingX, Math.max(0, dm.widthPixels - width)));
+            floatingY = Math.max(0, Math.min(floatingY, Math.max(0, dm.heightPixels - height)));
+            lp.x = floatingX;
+            lp.y = floatingY;
+        } else {
+            lp.gravity = Gravity.BOTTOM;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.x = 0;
+            lp.y = 0;
+            floatingPositionValid = false;
+        }
+        window.setAttributes(lp);
+        window.setBackgroundDrawable(new ColorDrawable(
+                floating ? Color.TRANSPARENT : currentPalette().keyboardBg));
+    }
+
+    @Override
+    public void onOpenEmoji() {
+        if (panelPage == Page.EMOJI) return;
+        leaveCurrentPageForSwitch();
+        panelPage = Page.EMOJI;
+        refreshAll();
     }
 
     private void reloadClipboardPanel() {
@@ -3298,7 +3642,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (!handCandidates.isEmpty()) {
             commitHandwritingCandidate(handCandidates.get(0));
         } else {
-            commitDirect(" ");
+            commitUndoableSpace();
             updateCandidatesUi();
         }
     }

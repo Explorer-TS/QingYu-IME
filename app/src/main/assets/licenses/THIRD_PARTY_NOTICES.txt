@@ -122,3 +122,18 @@ dictionary generator is included in tools/gen_dict.py.
               dictionaries in assets/zhconverter/. The dictionary files were
               extracted from the Apache-2.0 OpenCC4J package
               (https://github.com/houbb/opencc4j), which packages OpenCC data.
+
+17. rime-wubi86-jidian (极点五笔 86 码表)
+    Project : https://github.com/KyleBing/rime-wubi86-jidian
+    Version : 4.3
+    License : MIT (see rime-wubi86-jidian-MIT.txt)
+    Source  : wubi86_jidian.dict.yaml, copied to tools/wubi86_jidian.dict.yaml
+    Used for: the offline Wubi 86 input mode. The generated table is
+              assets/dict/wubi.tsv.gz; tools/build_wubi.py recreates it.
+
+18. THUOCL (Tsinghua Open Chinese Lexicon)
+    Project : https://github.com/thunlp/THUOCL
+    License : MIT (see THUOCL-MIT.txt)
+    Files   : tools/thuocl/THUOCL_{IT,caijing,chengyu,lishimingren,medical,law,food,animal,car}.txt
+    Used for: systematically supplementing Chinese words (document-frequency
+              >= 20) before generating assets/dict/words.tsv.gz.

@@ -5,8 +5,11 @@ public enum Page {
     EN_QWERTY,
     CN_QWERTY,
     T9,
+    FOURTEEN,
+    WUBI,
     SYMBOL,
     NUMBER,
+    EMOJI,
     CLIPBOARD,
     TRANSLATE,
     HANDWRITING

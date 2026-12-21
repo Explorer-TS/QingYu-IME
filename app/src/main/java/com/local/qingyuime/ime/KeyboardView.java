@@ -1,6 +1,7 @@
 package com.local.qingyuime.ime;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -23,6 +24,9 @@ import java.util.Locale;
  * punctuation pages.
  */
 public final class KeyboardView extends View {
+
+    /** Standard content height of 4-row 26/9-key keyboards, in dp. */
+    public static final float STANDARD_HEIGHT_DP = 4f * 46f + 4f;
     private static final String[] ROW1 = {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"};
     private static final String[] ROW1_HINT = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
     private static final String[] ROW2 = {"a", "s", "d", "f", "g", "h", "j", "k", "l"};
@@ -234,6 +238,12 @@ public final class KeyboardView extends View {
             case T9:
                 buildT9();
                 break;
+            case FOURTEEN:
+                buildFourteen();
+                break;
+            case WUBI:
+                buildQwerty(false);
+                break;
             case SYMBOL:
                 buildSymbols();
                 break;
@@ -391,6 +401,62 @@ public final class KeyboardView extends View {
         rows.add(actions);
     }
 
+    private void buildFourteen() {
+        String[] row1 = {"QW", "ER", "TY", "UI", "OP"};
+        String[] row1Codes = {"q", "e", "t", "u", "o"};
+        String[] row1Hints = {"1", "2", "3", "4", "5"};
+        Row r1 = new Row();
+        for (int i = 0; i < row1.length; i++) {
+            r1.add(fourteenKey(row1[i], row1Codes[i], row1Hints[i]));
+        }
+        rows.add(r1);
+
+        String[] row2 = {"AS", "DF", "GH", "JK", "L"};
+        String[] row2Codes = {"a", "d", "g", "j", "l"};
+        String[] row2Hints = {"6", "7", "8", "9", "0"};
+        Row r2 = new Row();
+        for (int i = 0; i < row2.length; i++) {
+            r2.add(fourteenKey(row2[i], row2Codes[i], row2Hints[i]));
+        }
+        rows.add(r2);
+
+        // Reference layout: Shift, four letter groups, backspace.
+        Row r3 = new Row();
+        String shiftSub = shiftState == 1 ? "单次" : (shiftState == 2 ? "锁定" : null);
+        r3.add(new Key("⇧", shiftSub, null, null, 1.25f, KeyAction.SHIFT,
+                false, true, 21f, 8f));
+        r3.add(fourteenKey("ZX", "z", "~"));
+        r3.add(fourteenKey("CV", "c", "@"));
+        r3.add(fourteenKey("BN", "b", "..."));
+        r3.add(fourteenKey("M", "m", ":"));
+        r3.add(new Key("⌫", null, null, null, 1.25f, KeyAction.BACKSPACE,
+                true, true, 21f, 8f));
+        rows.add(r3);
+
+        // Reference bottom row: 符号 中/英 ， 空格 。 123 换行.
+        Row r4 = new Row();
+        r4.add(new Key("符号", null, null, null, 1.05f, KeyAction.OPEN_SYMBOL,
+                false, true, 12f, 8f));
+        r4.add(new Key("中/英", null, null, null, 1.0f, KeyAction.TOGGLE_LANGUAGE,
+                false, true, 12f, 8f));
+        r4.add(new Key("，", null, "!", "，", 0.8f, KeyAction.PUNCTUATION,
+                false, false, 21f, 8f));
+        r4.add(new Key("空格", null, null, null, 2.0f, KeyAction.SPACE,
+                false, false, 12f, 8f));
+        r4.add(new Key("。", null, "?", "。", 0.8f, KeyAction.PUNCTUATION,
+                false, false, 21f, 8f));
+        r4.add(new Key("123", null, null, null, 1.0f, KeyAction.OPEN_NUMBER,
+                false, true, 12f, 8f));
+        r4.add(new Key(enterLabel, null, null, null, 1.25f, KeyAction.ENTER,
+                false, true, enterLabel.length() > 1 ? 12f : 21f, 8f));
+        rows.add(r4);
+    }
+
+    private Key fourteenKey(String label, String code, String hint) {
+        return new Key(label, null, hint, code, 1f, KeyAction.LETTER,
+                false, false, 17f, 8f);
+    }
+
     private void buildNumbers() {
         // Layout follows the reference: a tall + - × / column on the left,
         // digits 1-9 in the middle, backspace / . / @ on the right, and
@@ -422,26 +488,30 @@ public final class KeyboardView extends View {
         rows.add(r3);
 
         Row r4 = new Row();
-        r4.add(new Key("符号", null, null, null, 1f, KeyAction.OPEN_SYMBOL,
-                false, true, 12f, 8f));
+        r4.add(filler(1f));
         r4.add(new Key("返回", null, null, null, 1f, KeyAction.BACK,
                 false, true, 12f, 8f));
         r4.add(numberKey("0"));
-        r4.add(new Key("=", null, null, "=", 1f, KeyAction.EQUALS,
-                false, true, 21f, 8f));
+        r4.add(new Key("空格", null, null, null, 1f, KeyAction.SPACE,
+                false, true, 12f, 8f));
         r4.add(new Key(enterLabel, null, null, null, 1f, KeyAction.ENTER,
                 false, true, enterLabel.length() > 1 ? 12f : 21f, 8f));
         rows.add(r4);
 
-        // Four operator keys share the first column across the first three rows.
+        // Five operator keys plus a smaller 符号 key share the first column
+        // across all four rows. The smaller 符号 key makes room for =.
         extraKeys.add(new Key("+", null, null, "+", 1f, KeyAction.INSERT_TEXT,
-                false, true, 21f, 8f));
+                false, true, 19f, 6f));
         extraKeys.add(new Key("-", null, null, "-", 1f, KeyAction.INSERT_TEXT,
-                false, true, 21f, 8f));
+                false, true, 19f, 6f));
         extraKeys.add(new Key("×", null, null, "×", 1f, KeyAction.INSERT_TEXT,
-                false, true, 21f, 8f));
+                false, true, 19f, 6f));
         extraKeys.add(new Key("/", null, null, "/", 1f, KeyAction.INSERT_TEXT,
-                false, true, 21f, 8f));
+                false, true, 19f, 6f));
+        extraKeys.add(new Key("=", null, null, "=", 1f, KeyAction.EQUALS,
+                false, true, 19f, 6f));
+        extraKeys.add(new Key("符号", null, null, null, 1f, KeyAction.OPEN_SYMBOL,
+                false, true, 15f, 5f));
     }
 
     private Key numberKey(String digit) {
@@ -487,25 +557,37 @@ public final class KeyboardView extends View {
         float vGap = 4 * density;
         float rowHeight = (height - 2 * vPad) / rows.size();
         float available = width - 2 * hPad;
+        boolean landscape = getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+        boolean split = landscape && (page == Page.CN_QWERTY || page == Page.EN_QWERTY
+                || page == Page.T9 || page == Page.FOURTEEN || page == Page.WUBI)
+                && rows.size() >= 3;
+        float splitGap = Math.max(dp(18f), width * 0.045f);
+        float halfWidth = (available - splitGap) / 2f;
+        // Shrink each side cluster toward its outer edge so more keys stay
+        // within thumb reach; the central gap is intentionally wider.
+        float groupWidth = halfWidth * 0.70f;
         float y = vPad;
-        for (Row row : rows) {
-            int n = row.keys.size();
-            float usable = available - hGap * Math.max(0, n - 1);
-            float x = hPad;
-            for (Key k : row.keys) {
-                float w = usable * k.weight / Math.max(0.0001f, row.weightSum);
-                k.rect.set(x, y + vGap / 2, x + w, y + rowHeight - vGap / 2);
-                k.hitRect.set(k.rect);
-                k.hitRect.inset(-hGap / 2, -vGap / 2);
-                clampHit(k.hitRect, width, height);
-                x += w + hGap;
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            Row row = rows.get(rowIndex);
+            if (!split || rowIndex == rows.size() - 1 || row.keys.size() <= 1) {
+                layoutRowGroup(row, 0, row.keys.size(), hPad, available,
+                        y, rowHeight, hGap, vGap, width, height);
+            } else {
+                int splitIndex = splitIndex(row);
+                layoutRowGroup(row, 0, splitIndex, hPad, groupWidth,
+                        y, rowHeight, hGap, vGap, width, height);
+                layoutRowGroup(row, splitIndex, row.keys.size(),
+                        hPad + available - groupWidth, groupWidth,
+                        y, rowHeight, hGap, vGap, width, height);
             }
             y += rowHeight;
         }
         if (!extraKeys.isEmpty() && rows.size() >= 3) {
             RectF base = rows.get(0).keys.get(0).rect;
             float top = rows.get(0).keys.get(0).rect.top;
-            float bottom = rows.get(2).keys.get(0).rect.bottom;
+            int lastExtraRow = page == Page.NUMBER && rows.size() >= 4 ? 3 : 2;
+            float bottom = rows.get(lastExtraRow).keys.get(0).rect.bottom;
             float left = base.left;
             float right = base.right;
             float slot = (bottom - top) / extraKeys.size();
@@ -517,6 +599,44 @@ public final class KeyboardView extends View {
                 k.hitRect.set(left - hGap / 2, slotTop, right + hGap / 2, slotBottom);
                 clampHit(k.hitRect, width, height);
             }
+        }
+    }
+
+    private int splitIndex(Row row) {
+        float total = row.weightSum;
+        float bestDiff = Float.MAX_VALUE;
+        int best = row.keys.size() / 2;
+        float left = 0f;
+        for (int i = 1; i < row.keys.size(); i++) {
+            left += row.keys.get(i - 1).weight;
+            float diff = Math.abs(left - (total - left));
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = i;
+            }
+        }
+        if (best <= 0) best = 1;
+        if (best >= row.keys.size()) best = row.keys.size() - 1;
+        return best;
+    }
+
+    private void layoutRowGroup(Row row, int from, int to, float startX, float width,
+                                float y, float rowHeight, float hGap, float vGap,
+                                int viewWidth, int viewHeight) {
+        int count = to - from;
+        if (count <= 0) return;
+        float weightSum = 0f;
+        for (int i = from; i < to; i++) weightSum += row.keys.get(i).weight;
+        float usable = width - hGap * Math.max(0, count - 1);
+        float x = startX;
+        for (int i = from; i < to; i++) {
+            Key k = row.keys.get(i);
+            float w = usable * k.weight / Math.max(0.0001f, weightSum);
+            k.rect.set(x, y + vGap / 2, x + w, y + rowHeight - vGap / 2);
+            k.hitRect.set(k.rect);
+            k.hitRect.inset(-hGap / 2, -vGap / 2);
+            clampHit(k.hitRect, viewWidth, viewHeight);
+            x += w + hGap;
         }
     }
 
@@ -610,7 +730,7 @@ public final class KeyboardView extends View {
             hintPaint.setTextSize(9f * scaledDensity * heightScale);
             float pad = 5 * density;
             float hy = k.rect.top + 12 * density * heightScale;
-            if (k.action == KeyAction.LETTER) {
+            if (k.action == KeyAction.LETTER || k.action == KeyAction.PUNCTUATION) {
                 // The XiaoAi-style QWERTY reference centers the number/symbol
                 // hint above each letter.
                 hintPaint.setTextAlign(Paint.Align.CENTER);

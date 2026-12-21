@@ -10,6 +10,8 @@ public interface InputCallbacks {
 
     void onBackspace();
 
+    void onUndo();
+
     /** Long-press backspace then swipe up: delete everything before the caret. */
     void onDeleteAllBeforeCursor();
 
@@ -36,6 +38,10 @@ public interface InputCallbacks {
 
     void onOpenCnT9();
 
+    void onOpenCnFourteen();
+
+    void onOpenCnWubi();
+
     void onBack();
 
     void onSymbolMore();
@@ -43,6 +49,8 @@ public interface InputCallbacks {
     void onSwitchInputMode();
 
     void onCandidate(Candidate candidate);
+
+    void onCandidateBack();
 
     void onCopy();
 
@@ -55,6 +63,14 @@ public interface InputCallbacks {
     void onClipboardClear();
 
     void onClipboardClose();
+
+    void onOpenEmoji();
+
+    void onFloatingChanged(boolean floating);
+
+    void onFloatingMove(int dx, int dy);
+
+    void onFloatingResize(int deltaPercent);
 
     void onOpenTranslate();
 
@@ -99,4 +115,5 @@ public interface InputCallbacks {
 
     /** Number-page equals key: insert =, or complete a trailing expression. */
     void onEquals();
+
 }

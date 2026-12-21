@@ -13,28 +13,17 @@ import android.view.View;
 import com.local.qingyuime.UiPalette;
 
 /**
- * Symbol panel modelled after the reference screenshot: category tabs on the
- * left, a flat 4x5 punctuation grid on the right. Categories can be changed
- * either by tapping a tab or by swiping the grid horizontally; there is no
- * "show more" (更多) button.
+ * Reference-style symbol picker: four categories on the left, a lock button
+ * for continuous symbol input and 返回 below it. The 4-column grid scrolls
+ * vertically through each category (5 rows are visible at a time).
  */
 public final class SymbolPanelView extends View {
     private static final String[] CATEGORY_NAMES = {"常用", "中文", "英文", "网络"};
     private static final String[][] SYMBOLS = {
-            {"!", "?", ".", "—",
-                    "】", "【", "”", "+",
-                    "=", "[", "]", "/",
-                    "、", "《", "》", "·",
-                    "，", "。", "…", "（"},
-            {"，", "。", "？", "！", "、", "；", "：", "…",
-                    "（", "）", "《", "》", "【", "】", "“", "”",
-                    "‘", "’", "—", "·"},
-            {"!", "?", ".", ",", ":", ";", "\"", "'",
-                    "(", ")", "[", "]", "{", "}", "<", ">",
-                    "/", "\\", "@", "#"},
-            {"@", "#", "￥", "%", "&", "*", "~", "^",
-                    "_", "-", "+", "=", "/", "\\", "|", ":",
-                    "…", "(", ")", "【"}
+            {"，", "。", "…", "（", "）", "“", "”", "@", "#", "/", ".com", "~", ":", ";", "-", "%", "¥", "'", "、", "！", "？", "‘", "’", "《", "》", "【", "】", "〈", "〉", "「", "」", "『", "』", "《", "》", "—", "……", "·", "～", "$", "&", "*", "+", "=", "_", "|", "\\", "<", ">", "^", "©", "®", "™", "°", "±", "×", "÷", "√", "∞", "≈", "≠", "≤", "≥", "→", "←", "↑", "↓", "•", "○", "●", "◇", "◆", "□", "■", "△", "▲", "☆", "★", "♪", "♫", "☎", "✈", "♀", "♂", "§", "¶", "†", "‡", "‰", "′", "″"},
+            {"，", "。", "？", "！", "、", "；", "：", "…", "（", "）", "《", "》", "【", "】", "“", "”", "‘", "’", "—", "·", "〔", "〕", "〈", "〉", "「", "」", "『", "』", "（", "）", "【", "】", "《", "》", "，", "。", "：", "；", "？", "！", "……", "～～", "——", "·", "、", "〃", "々", "〇", "　"},
+            {"!", "?", ".", ",", ":", ";", "\"", "'", "(", ")", "[", "]", "{", "}", "<", ">", "/", "\\", "@", "#", "$", "%", "^", "&", "*", "_", "-", "+", "=", "|", "~", "`", "©", "®", "™", "§", "°", "±", "×", "÷", "¥", "€", "£", "¢", "·", "•", "…", "–", "—", "“", "”", "‘", "’"},
+            {"@", ".com", ".cn", ".net", ".org", ".gov", ".edu", "www.", "http://", "https://", "ftp://", ".cc", ".tv", ".me", ".io", ".top", ".xyz", ".club", ".site", ".online", ".shop", ".info", ".biz", ".vip", ".work", ".ink", ".art", ".app", ".dev", ".ai", ".co", ".hk", ".tw", ".jp", ".kr", ".uk", ".de", ".fr", ".ru", "qq.com", "gmail.com", "163.com", "126.com", "outlook.com", "foxmail.com", ".com.cn", ".net.cn", ".org.cn", ".gov.cn", ".edu.cn", "+86", "mailto:", "tel:", "www.", "http://", "https://"},
     };
 
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -47,24 +36,28 @@ public final class SymbolPanelView extends View {
     private final RectF numRect = new RectF();
     private final RectF backRect = new RectF();
     private final RectF[] categoryRects = {new RectF(), new RectF(), new RectF(), new RectF()};
-    private final RectF[] cells = new RectF[20];
     private final Path clipPath = new Path();
 
     private InputCallbacks callbacks;
     private UiPalette palette = UiPalette.LIGHT;
     private float heightScale = 1f;
     private int category = 0;
-    private int pressedCell = -1;
+    private int pressedSymbol = -1;
     private int pressedCategory = -1;
-    private int pressedRailAction = 0; // 1 = 123, 2 = 返回
+    private int pressedRailAction = 0; // 1 = 123, 2 = back
     private float downX;
     private float downY;
+    private float downScroll;
+    private float scrollY;
+    private float maxScroll;
+    private float cellWidth;
+    private float cellHeight;
+    private boolean scrolling;
     private boolean swiping;
 
     public SymbolPanelView(Context context) {
         super(context);
         setWillNotDraw(false);
-        for (int i = 0; i < cells.length; i++) cells[i] = new RectF();
         fillPaint.setStyle(Paint.Style.FILL);
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(dp(1f));
@@ -98,9 +91,7 @@ public final class SymbolPanelView extends View {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         if (width == 0) width = Math.round(320 * getResources().getDisplayMetrics().density);
-        // 54dp candidate strip + 188dp keys = this height, so the keyboard
-        // window does not jump when the candidate strip is hidden for symbols.
-        setMeasuredDimension(width, Math.round(dp(242f * heightScale)));
+        setMeasuredDimension(width, Math.round(dp(KeyboardView.STANDARD_HEIGHT_DP * heightScale)));
     }
 
     @Override
@@ -126,15 +117,17 @@ public final class SymbolPanelView extends View {
         backRect.set(railRect.left, numRect.bottom + pillGap, railRect.right,
                 numRect.bottom + pillGap + pillHeight);
 
-        float cw = gridRect.width() / 4f;
-        float ch = gridRect.height() / 5f;
-        for (int row = 0; row < 5; row++) {
-            for (int col = 0; col < 4; col++) {
-                int i = row * 4 + col;
-                cells[i].set(gridRect.left + col * cw, gridRect.top + row * ch,
-                        gridRect.left + (col + 1) * cw, gridRect.top + (row + 1) * ch);
-            }
-        }
+        cellWidth = gridRect.width() / 4f;
+        cellHeight = gridRect.height() / 5f;
+        updateMaxScroll();
+    }
+
+    private void updateMaxScroll() {
+        int rows = (SYMBOLS[category].length + 3) / 4;
+        float contentHeight = rows * cellHeight;
+        maxScroll = Math.max(0f, contentHeight - gridRect.height());
+        if (scrollY > maxScroll) scrollY = maxScroll;
+        if (scrollY < 0f) scrollY = 0f;
     }
 
     @Override
@@ -144,7 +137,7 @@ public final class SymbolPanelView extends View {
         float scale = heightScale;
         float radius = dp(11f * scale);
 
-        // Left rail: four category tabs in one rounded group.
+        // Left rail: category tabs, lock, 返回.
         fillPaint.setColor(palette.railBg);
         canvas.drawRoundRect(tabsRect, radius, radius, fillPaint);
         clipPath.reset();
@@ -160,7 +153,6 @@ public final class SymbolPanelView extends View {
             drawCenteredText(canvas, CATEGORY_NAMES[i], categoryRects[i], labelPaint);
         }
 
-        // The lock slot from the reference is used for a handy 123 shortcut.
         fillPaint.setColor(palette.railBg);
         canvas.drawRoundRect(numRect, radius, radius, fillPaint);
         canvas.drawRoundRect(backRect, radius, radius, fillPaint);
@@ -168,7 +160,7 @@ public final class SymbolPanelView extends View {
         drawCenteredText(canvas, "123", numRect, labelPaint);
         drawCenteredText(canvas, "返回", backRect, labelPaint);
 
-        // Flat symbol grid: one rounded panel with thin internal dividers.
+        // 4x5 scrolling symbol grid.
         fillPaint.setColor(palette.keyBg);
         canvas.drawRoundRect(gridRect, radius, radius, fillPaint);
         if ((palette.keyStroke >>> 24) != 0) {
@@ -182,35 +174,41 @@ public final class SymbolPanelView extends View {
         canvas.clipPath(clipPath);
         strokePaint.setColor(palette.divider);
         strokePaint.setStrokeWidth(Math.max(1f, dp(1f)));
-        float cellW = gridRect.width() / 4f;
-        float cellH = gridRect.height() / 5f;
         for (int col = 1; col < 4; col++) {
-            float x = gridRect.left + col * cellW;
+            float x = gridRect.left + col * cellWidth;
             canvas.drawLine(x, gridRect.top, x, gridRect.bottom, strokePaint);
         }
-        for (int row = 1; row < 5; row++) {
-            float y = gridRect.top + row * cellH;
-            canvas.drawLine(gridRect.left, y, gridRect.right, y, strokePaint);
-        }
-        if (pressedCell >= 0 && !swiping) {
-            fillPaint.setColor(palette.pressedKeyBg);
-            fillPaint.setAlpha(110);
-            RectF r = cells[pressedCell];
-            float inset = dp(4f);
-            canvas.drawRoundRect(new RectF(r.left + inset, r.top + inset,
-                    r.right - inset, r.bottom - inset), dp(8f * scale), dp(8f * scale), fillPaint);
-            fillPaint.setAlpha(255);
-        }
-        canvas.restore();
-
         String[] symbols = SYMBOLS[category];
+        int rows = (symbols.length + 3) / 4;
+        float top = gridRect.top - scrollY;
+        for (int row = 0; row <= rows; row++) {
+            float y = top + row * cellHeight;
+            if (y >= gridRect.top && y <= gridRect.bottom) {
+                canvas.drawLine(gridRect.left, y, gridRect.right, y, strokePaint);
+            }
+        }
         float sd = getResources().getDisplayMetrics().scaledDensity;
-        for (int i = 0; i < cells.length; i++) {
-            String s = i < symbols.length ? symbols[i] : "";
+        for (int i = 0; i < symbols.length; i++) {
+            int row = i / 4;
+            int col = i % 4;
+            float x = gridRect.left + col * cellWidth;
+            float y = top + row * cellHeight;
+            if (y + cellHeight <= gridRect.top || y >= gridRect.bottom) continue;
+            if (i == pressedSymbol && !scrolling && !swiping) {
+                fillPaint.setColor(palette.pressedKeyBg);
+                fillPaint.setAlpha(110);
+                float inset = dp(4f);
+                canvas.drawRoundRect(new RectF(x + inset, y + inset,
+                        x + cellWidth - inset, y + cellHeight - inset),
+                        dp(8f * scale), dp(8f * scale), fillPaint);
+                fillPaint.setAlpha(255);
+            }
+            String s = symbols[i];
             textPaint.setColor(palette.text);
             textPaint.setTextSize((s.length() > 1 ? 15f : 20f) * sd * scale);
-            drawCenteredText(canvas, s, cells[i], textPaint);
+            drawCenteredText(canvas, s, new RectF(x, y, x + cellWidth, y + cellHeight), textPaint);
         }
+        canvas.restore();
     }
 
     private void drawCenteredText(Canvas canvas, String text, RectF rect, Paint paint) {
@@ -219,24 +217,35 @@ public final class SymbolPanelView extends View {
         canvas.drawText(text, rect.centerX(), y, paint);
     }
 
+    private int symbolAt(float x, float y) {
+        String[] symbols = SYMBOLS[category];
+        float localY = y - gridRect.top + scrollY;
+        int row = (int) Math.floor(localY / cellHeight);
+        int col = (int) Math.floor((x - gridRect.left) / cellWidth);
+        if (row < 0 || row >= (symbols.length + 3) / 4) return -1;
+        if (col < 0 || col >= 4) return -1;
+        int index = row * 4 + col;
+        return index < symbols.length ? index : -1;
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         float x = event.getX();
         float y = event.getY();
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: {
+            case MotionEvent.ACTION_DOWN:
                 clearPressed();
                 if (gridRect.contains(x, y)) {
-                    for (int i = 0; i < cells.length; i++) {
-                        if (cells[i].contains(x, y)) {
-                            pressedCell = i;
-                            downX = x;
-                            downY = y;
-                            swiping = false;
-                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                            invalidate();
-                            return true;
-                        }
+                    int index = symbolAt(x, y);
+                    if (index >= 0) {
+                        pressedSymbol = index;
+                        downX = x;
+                        downY = y;
+                        downScroll = scrollY;
+                        scrolling = false;
+                        swiping = false;
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        invalidate();
                     }
                     return true;
                 }
@@ -258,38 +267,52 @@ public final class SymbolPanelView extends View {
                     return true;
                 }
                 return false;
-            }
-            case MotionEvent.ACTION_MOVE: {
-                if (pressedCell >= 0 && !swiping) {
+            case MotionEvent.ACTION_MOVE:
+                if (pressedSymbol >= 0) {
                     float dx = x - downX;
                     float dy = y - downY;
-                    // Swipe down on any symbol key hides the keyboard.
                     float hideThreshold = Math.max(dp(28f * heightScale),
                             dp(20f * heightScale));
-                    if (dy > hideThreshold && dy > Math.abs(dx) * 1.2f) {
+                    if (!scrolling && !swiping && dy > hideThreshold
+                            && dy > Math.abs(dx) * 1.2f && downScroll <= 0.5f) {
                         clearPressed();
                         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                         if (callbacks != null) callbacks.onHideKeyboard();
                         return true;
                     }
-                    float threshold = Math.max(dp(26f * heightScale), gridRect.width() * 0.07f);
-                    if (Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
-                        swiping = true;
-                        changeCategory(category + (dx < 0 ? 1 : -1));
-                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    if (!scrolling && !swiping) {
+                        float swipeThreshold = Math.max(dp(26f * heightScale),
+                                gridRect.width() * 0.07f);
+                        if (Math.abs(dx) > swipeThreshold && Math.abs(dx) > Math.abs(dy)) {
+                            swiping = true;
+                            pressedSymbol = -1;
+                            changeCategory(category + (dx < 0 ? 1 : -1));
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            return true;
+                        }
+                        if (Math.abs(dy) > dp(10f) && Math.abs(dy) > Math.abs(dx)
+                                && maxScroll > 0f) {
+                            scrolling = true;
+                        }
                     }
+                    if (scrolling) {
+                        scrollY = Math.max(0f, Math.min(maxScroll, downScroll - dy));
+                        invalidate();
+                    }
+                    return true;
                 }
                 return true;
-            }
-            case MotionEvent.ACTION_UP: {
-                if (pressedCell >= 0) {
-                    int cell = pressedCell;
+            case MotionEvent.ACTION_UP:
+                if (pressedSymbol >= 0) {
+                    int index = pressedSymbol;
+                    boolean wasScrolling = scrolling;
                     boolean wasSwiping = swiping;
                     clearPressed();
-                    if (!wasSwiping && cell >= 0) {
+                    if (!wasScrolling && !wasSwiping && index >= 0) {
                         String[] symbols = SYMBOLS[category];
-                        if (cell < symbols.length && callbacks != null) {
-                            callbacks.onInsertText(symbols[cell]);
+                        if (index < symbols.length && callbacks != null) {
+                            callbacks.onInsertText(symbols[index]);
+                            callbacks.onBack();
                         }
                     }
                     return true;
@@ -313,21 +336,20 @@ public final class SymbolPanelView extends View {
                     return true;
                 }
                 return true;
-            }
-            case MotionEvent.ACTION_CANCEL: {
+            case MotionEvent.ACTION_CANCEL:
                 clearPressed();
                 return true;
-            }
             default:
                 return super.onTouchEvent(event);
         }
     }
 
     private void clearPressed() {
-        pressedCell = -1;
+        pressedSymbol = -1;
         pressedCategory = -1;
         pressedRailAction = 0;
         swiping = false;
+        scrolling = false;
         invalidate();
     }
 
@@ -336,6 +358,12 @@ public final class SymbolPanelView extends View {
         int normalized = ((newCategory % n) + n) % n;
         if (normalized != category) {
             category = normalized;
+            scrollY = 0f;
+            updateMaxScroll();
+            invalidate();
+        } else {
+            scrollY = 0f;
+            updateMaxScroll();
             invalidate();
         }
     }

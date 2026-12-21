@@ -16,8 +16,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.method.LinkMovementMethod;
+import android.text.style.StyleSpan;
 import android.text.util.Linkify;
 import android.view.Gravity;
 import android.view.View;
@@ -34,6 +37,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.local.qingyuime.ime.ChineseLayout;
 import com.local.qingyuime.ime.UtilityAction;
 
 import java.util.ArrayList;
@@ -49,18 +53,20 @@ public final class SettingsActivity extends Activity {
     private TextView statusView;
     private TextView statusDetail;
     private EditText testInput;
-    private EditText testInputLandscape;
+    private static final String STATE_TEST_INPUT = "test_input_text";
     private TextView themeValue;
     private TextView heightValue;
     private SeekBar heightSeek;
     private TextView landscapeHeightValue;
     private SeekBar landscapeHeightSeek;
     private final TextView[] utilitySlotValues = new TextView[4];
+    private final TextView[] topUtilitySlotValues = new TextView[6];
     private TextView voiceValue;
     private TextView voiceTierValue;
     private TextView micValue;
     private TextView customEmailValue;
     private TextView customWordValue;
+    private TextView modeOrderValue;
 
     private int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -78,6 +84,18 @@ public final class SettingsActivity extends Activity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         buildUi();
+        if (savedInstanceState != null && testInput != null) {
+            String saved = savedInstanceState.getString(STATE_TEST_INPUT);
+            if (saved != null) testInput.setText(saved);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (testInput != null) {
+            outState.putString(STATE_TEST_INPUT, testInput.getText().toString());
+        }
     }
 
     private void applySystemBars() {
@@ -259,6 +277,35 @@ public final class SettingsActivity extends Activity {
         settingsCard.addView(voiceNote);
         addDivider(settingsCard);
 
+        addHeading(settingsCard, "上方功能键（6个）");
+        String[] topTitles = {
+                "上方功能键 1（最左）", "上方功能键 2", "上方功能键 3",
+                "上方功能键 4", "上方功能键 5", "上方功能键 6（最右）"
+        };
+        for (int i = 0; i < 6; i++) {
+            final int slot = i;
+            topUtilitySlotValues[i] = valueView();
+            addSettingRow(settingsCard, topTitles[i], topUtilitySlotValues[i],
+                    () -> chooseTopUtilityAction(slot));
+        }
+        Button resetTopSlots = makeButton("恢复默认顶部功能键", false);
+        resetTopSlots.setOnClickListener(v -> {
+            Prefs.resetTopUtilitySlots(this);
+            refreshSettingValues();
+        });
+        LinearLayout.LayoutParams resetTopLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        resetTopLp.topMargin = dp(6);
+        resetTopLp.bottomMargin = dp(8);
+        settingsCard.addView(resetTopSlots, resetTopLp);
+        TextView topNote = new TextView(this);
+        topNote.setText("默认从左到右：表情、复制、粘贴、悬浮键盘、撤回、收起键盘。每个位置都可以设为「无」；输入拼音或其他编码时顶部栏隐藏，候选条顶部就是拼音输入行，下方显示读音和候选字，候选条高度 44dp 与功能键相同，没有重复预览行；字符联想时最右侧有“返回”可回到功能键。粘贴建议出现时优先显示粘贴。");
+        topNote.setTextSize(11.5f);
+        topNote.setTextColor(p.subText);
+        topNote.setLineSpacing(dp(1), 1.12f);
+        settingsCard.addView(topNote);
+
+        addHeading(settingsCard, "下方功能键");
         String[] slotTitles = {
                 "功能键 1（滑动区左侧）", "功能键 2（滑动区左侧）",
                 "功能键 3（滑动区右侧）", "功能键 4（滑动区右侧）"
@@ -281,8 +328,17 @@ public final class SettingsActivity extends Activity {
         resetLp.bottomMargin = dp(8);
         settingsCard.addView(resetSlots, resetLp);
 
+        modeOrderValue = valueView();
+        addSettingRow(settingsCard, "输入模式切换顺序", modeOrderValue, this::editInputModeOrder);
+        TextView modeOrderNote = new TextView(this);
+        modeOrderNote.setText("点「切换输入模式」时按这个顺序循环；可用：中文拼音、9键、14键、五笔、手写。删除某行即禁用该模式，至少保留一个模式。");
+        modeOrderNote.setTextSize(11.5f);
+        modeOrderNote.setTextColor(p.subText);
+        modeOrderNote.setLineSpacing(dp(1), 1.12f);
+        settingsCard.addView(modeOrderNote);
+
         TextView keyNote = new TextView(this);
-        keyNote.setText("四个功能键都能单独选功能，任意功能都可以放到任意位置；中间滑动区固定在 2、3 号键之间。默认：1 切换输入模式、2 翻译、3 设置、4 复制。");
+        keyNote.setText("上下两排功能键都能单独选功能，也可以设为「无」；下方四个位置仍可任意分配。上方默认：表情、复制、粘贴、悬浮键盘、撤回、收起键盘；下方默认：切换输入模式、翻译、设置、复制。");
         keyNote.setTextSize(11.5f);
         keyNote.setTextColor(p.subText);
         keyNote.setLineSpacing(dp(1), 1.12f);
@@ -297,16 +353,15 @@ public final class SettingsActivity extends Activity {
         customWordValue = valueView();
         addSettingRow(customCard, "自定义词汇", customWordValue, this::editCustomWords);
         TextView customNote = new TextView(this);
-        customNote.setText("自定义邮箱可填 me@example.com 或 example.com，输入 @ 后会优先出现；选过一次后按正常使用次数排序。自定义词汇每行填写一个中文词或短语，输入对应拼音/九键时会优先出现；使用一次后转为正常词频，并参与后续联想。");
+        customNote.setText("自定义邮箱可填 me@example.com 或 example.com，输入 @ 后会优先出现；选过一次后按正常使用次数排序。自定义词汇每行填写一个中文词或短语，输入对应拼音/9键/14键时会优先出现；使用一次后转为正常词频，并参与后续联想。");
         customNote.setTextSize(11.5f);
         customNote.setTextColor(p.subText);
         customNote.setLineSpacing(dp(1), 1.12f);
         customCard.addView(customNote);
         root.addView(customCard, cardParams());
 
-        // ---- input test cards: portrait and landscape are separate ----
-        addInputTestCard(root, false);
-        addInputTestCard(root, true);
+        // ---- one shared input test card for both orientations ----
+        addInputTestCard(root);
 
         // ---- usage guide card ----
         LinearLayout features = card();
@@ -378,27 +433,23 @@ public final class SettingsActivity extends Activity {
         refreshSettingValues();
     }
 
-    private void addInputTestCard(LinearLayout root, boolean landscape) {
+    private void addInputTestCard(LinearLayout root) {
         LinearLayout testCard = card();
         TextView testTitle = new TextView(this);
-        testTitle.setText(landscape ? "横屏打字测试" : "竖屏打字测试");
+        testTitle.setText("打字测试");
         testTitle.setTextSize(17f);
         testTitle.setTextColor(p.text);
         testTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         testCard.addView(testTitle);
         TextView testNote = new TextView(this);
-        testNote.setText(landscape
-                ? "把手机横过来后使用这个输入框；竖屏和横屏键盘高度分别保存，互不影响。支持与竖屏相同的输入功能。"
-                : "点「开始测试」或直接点输入框。支持英文、中文 26 键全拼、九键 T9、手写、标点、数字、删除、复制粘贴与输入模式切换。");
+        testNote.setText("竖屏、横屏通用：旋转手机后继续使用这个输入框；键盘高度仍可按竖屏/横屏分别保存。点「开始测试」或直接点输入框，支持英文、中文 26 键全拼、九键、五笔、手写、标点、数字、删除、复制粘贴与输入模式切换。");
         testNote.setTextSize(12f);
         testNote.setTextColor(p.subText);
         testNote.setPadding(0, dp(4), 0, dp(10));
         testCard.addView(testNote);
 
         final EditText input = new EditText(this);
-        input.setHint(landscape
-                ? "横屏时点「开始测试」或点这里输入…"
-                : "点「开始测试」或直接点这里输入…");
+        input.setHint("点「开始测试」或直接点这里输入…");
         input.setTextSize(18f);
         input.setTextColor(p.text);
         input.setHintTextColor(p.subText);
@@ -412,8 +463,7 @@ public final class SettingsActivity extends Activity {
         input.setBackground(rounded(p.inputBg, p.inputStroke, 10f));
         input.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        if (landscape) testInputLandscape = input;
-        else testInput = input;
+        testInput = input;
         testCard.addView(input);
 
         LinearLayout testButtons = new LinearLayout(this);
@@ -441,6 +491,32 @@ public final class SettingsActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         testCard.addView(testButtons);
         root.addView(testCard, cardParams());
+    }
+
+    private void editInputModeOrder() {
+        final EditText edit = new EditText(this);
+        edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        edit.setMinLines(4);
+        edit.setMaxLines(9);
+        edit.setTextColor(p.text);
+        edit.setHintTextColor(p.subText);
+        edit.setHint("每行一个，例如：中文拼音\n9键\n14键\n五笔\n手写");
+        StringBuilder current = new StringBuilder();
+        for (ChineseLayout mode : Prefs.getInputModeOrder(this)) {
+            if (current.length() > 0) current.append('\n');
+            current.append(Prefs.inputModeLabel(mode));
+        }
+        edit.setText(current.toString());
+        new AlertDialog.Builder(this)
+                .setTitle("输入模式切换顺序")
+                .setMessage("每行一个模式，从上到下依次切换；删除某行即禁用该模式。可用：中文拼音、9键、14键、五笔、手写。")
+                .setView(edit)
+                .setPositiveButton("保存", (dialog, which) -> {
+                    Prefs.setInputModeOrder(this, edit.getText().toString());
+                    refreshSettingValues();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void editCustomEmails() {
@@ -497,6 +573,11 @@ public final class SettingsActivity extends Activity {
         for (int i = 0; i < 4; i++) {
             utilitySlotValues[i].setText(Prefs.getUtilitySlot(this, i).label);
         }
+        for (int i = 0; i < topUtilitySlotValues.length; i++) {
+            if (topUtilitySlotValues[i] != null) {
+                topUtilitySlotValues[i].setText(Prefs.getTopUtilitySlot(this, i).label);
+            }
+        }
         voiceValue.setText(Prefs.VOICE_LANGUAGES[Prefs.getVoiceLanguageIndex(this)]);
         if (voiceTierValue != null) {
             voiceTierValue.setText(Prefs.VOICE_TIER_LABELS[Prefs.getVoiceTierIndex(this)]);
@@ -511,6 +592,15 @@ public final class SettingsActivity extends Activity {
         if (customWordValue != null) {
             int n = Prefs.getCustomWords(this).size();
             customWordValue.setText(n == 0 ? "未设置" : n + " 条");
+        }
+        if (modeOrderValue != null) {
+            List<ChineseLayout> modes = Prefs.getInputModeOrder(this);
+            StringBuilder order = new StringBuilder();
+            for (ChineseLayout mode : modes) {
+                if (order.length() > 0) order.append(" → ");
+                order.append(Prefs.inputModeLabel(mode));
+            }
+            modeOrderValue.setText(order.toString());
         }
     }
 
@@ -651,6 +741,29 @@ public final class SettingsActivity extends Activity {
                 .show();
     }
 
+    private void chooseTopUtilityAction(final int slot) {
+        final UtilityAction[] values = UtilityAction.values();
+        String[] labels = new String[values.length];
+        for (int i = 0; i < values.length; i++) labels[i] = values[i].label;
+        UtilityAction current = Prefs.getTopUtilitySlot(this, slot);
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == current) {
+                checked = i;
+                break;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("上方功能键 " + (slot + 1))
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    Prefs.setTopUtilitySlot(this, slot, values[which]);
+                    dialog.dismiss();
+                    refreshSettingValues();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private LinearLayout card() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -718,12 +831,18 @@ public final class SettingsActivity extends Activity {
         intro.setPadding(0, 0, 0, dp(2));
         parent.addView(intro);
 
+        addSubheading(parent, "几个独特用法");
+        addBullet(parent, "**任意输入键按住向下拉**：直接收起键盘；**按住删除键向上滑**：删除光标前的全部内容。");
+        addBullet(parent, "**复制键没有选中文字时**：默认复制当前输入框的全部文本。");
+        addBullet(parent, "**等号键**：先输出等号；再按一次等号，会对前面的算式进行计算并追加结果。");
+        addBullet(parent, "**撤回键**：按动作顺序撤销最近输入——普通空格可先撤回，删除内容（普通退格、选区、长按连续删除和删除键上滑全删）随后恢复。");
+
         addSubheading(parent, "一、开始使用");
         addBullet(parent, "在本页上方启用「轻语输入法」并设为当前输入法；竖屏和横屏各有一个独立打字测试，点任一「开始测试」或任意输入框即可试用。");
         addBullet(parent, "中文拼音输入时，点候选上屏，空格输入首选词；没有拼音时，空格仍然输入空格，长按空格开始语音。");
 
         addSubheading(parent, "二、中文输入");
-        addBullet(parent, "26 键：输入全拼，点候选上屏；整串拼音不是已知词时，会按词或音节分段给出候选，最多显示 50 个。");
+        addBullet(parent, "26 键：输入全拼，点候选上屏；整串拼音不是已知词时，会按词或音节分段给出候选，最多显示 100 个。");
         addBullet(parent, "九键：按 2–9 输入拼音，支持词组和逐字选择；左侧标点、数字角标、重输/0 与底行功能键都可直接点按。");
         addBullet(parent, "手写：本机离线识别 3755 个常用汉字，最多给出 16 个候选；抬笔约 1 秒后墨迹自动淡出清空。");
         addBullet(parent, "候选与联想：候选栏只在输入拼音或出现候选时显示，空闲时不显示，也不会遮挡应用内输入框；候选会结合光标前后的文字和本机使用习惯，提交汉字后直接显示下一个字，同一前字后接某字越频繁，它就越靠前。移动光标或退格会更新，空格、标点等会断开。");
@@ -734,10 +853,12 @@ public final class SettingsActivity extends Activity {
         addSubheading(parent, "三、英文、标点与编辑");
         addBullet(parent, "英文 QWERTY：直接输入；单词拼错时会给出候选，点选会替换当前单词，不会悄悄改字。");
         addBullet(parent, "大写与删除：点一次 ⇧ 下一个字母大写，点两次大写锁定，再点一次取消；短按删除一字，长按连续删除；任意输入键（字母、九键、数字、符号、删除等）向下滑可收起键盘，按住删除键向上滑可删除光标前全部文字。");
-        addBullet(parent, "符号与数字：符号页按常用、中文、英文、网络分类，支持左右滑动；123 页提供数字与运算符。");
+        addBullet(parent, "撤回：顶部第五个默认功能键是撤回，能按动作顺序撤回普通空格，并恢复普通退格、选区、空括号对、长按连续退格和上滑全删的文字；输入其他文字或切换输入框后历史清空。");
+        addBullet(parent, "符号与数字：符号页按常用、中文、英文、网络分类，4×5 网格可上下滚动；左侧的 **123** 键用于进入数字输入；选择符号后返回键盘。123 页左侧有 + - × / = 和缩小的符号键，底行有空格/语音键（长按空格开始语音）；等号连点两下可完成计算。");
+        addBullet(parent, "回车键：编辑器请求“完成”时，输入法统一显示“回车”并插入换行，不再显示完成键；搜索、发送、前往、下一项等原有动作键保持不变。");
         addBullet(parent, "邮箱联想：在普通输入框里输入 @ 后（符号页也会显示候选栏），候选栏会列出 qq.com、gmail.com、163.com、outlook.com、foxmail.com 等常用邮箱后缀；点选后把后缀补在 @ 后面。每个后缀的选择次数会保存在本机，选得越多越靠前；密码/验证码输入框不显示。");
-        addBullet(parent, "自定义输入：设置→自定义输入可以填写自定义邮箱（邮箱地址或域名，每行一个）和自定义词汇（中文词/短语，每行一个）。自定义邮箱后缀第一次输入 @ 时优先出现，自定义词汇第一次输入对应拼音/九键时优先出现，并在首次联想中优先；使用一次后按正常词频排序，自定义词的相邻字会进入正常联想。数据都只保存在本机。");
-        addBullet(parent, "数字等号：123 页原来的空格/语音键改为 =；先按一次输入 =，再按一次时，如果光标前是有效算式，会在 = 后补出结果（支持 + - × /、小数和括号）。");
+        addBullet(parent, "自定义输入：设置→自定义输入可以填写自定义邮箱（邮箱地址或域名，每行一个）和自定义词汇（中文词/短语，每行一个）。自定义邮箱后缀第一次输入 @ 时优先出现，自定义词汇第一次输入对应拼音/9键/14键时优先出现，并在首次联想中优先；使用一次后按正常词频排序，自定义词的相邻字会进入正常联想。数据都只保存在本机。");
+        addBullet(parent, "14键与五笔：14键按参考布局排列：QW/ER/TY/UI/OP（小字 1–5）、AS/DF/GH/JK/L（小字 6–0）、⇧/ZX/CV/BN/M/⌫，底行为 符号/中英/，/空格/。/123/换行；Shift 在 14 键模式下可切英文。五笔使用内置五笔 86 码表，输入编码后从候选选字。");
         addBullet(parent, "剪贴板：支持复制、粘贴和本次会话历史；复制后出现一条可点击的剪贴板建议，只显示一次，密码框不显示。");
         addBullet(parent, "智能标点：输入左括号会自动补全并停在中间；在空括号中间按删除会一次删掉一对；已有右括号时再次输入会跳过。");
 
@@ -748,8 +869,10 @@ public final class SettingsActivity extends Activity {
         addBullet(parent, "模型管理：在「语音与翻译模型」里，大、中、小、翻译模型可点标题折叠；简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。");
 
         addSubheading(parent, "五、键盘与设置");
-        addBullet(parent, "底部功能栏：四个功能键可分别设置为切换输入模式、复制、粘贴、剪贴板、手写、26 键、九键、收起键盘、翻译或设置；中间滑动区可移动拼音光标或输入框光标。");
-        addBullet(parent, "输入模式：把功能键设为「切换输入模式」后，可在 26 键、九键、手写之间循环；中/英键用于切换语言。");
+        addBullet(parent, "上方功能栏：6 个功能键，默认从左到右为 **表情、复制、粘贴、悬浮键盘、撤回、收起键盘**；每个位置都可以设为「无」，可在设置里改。输入拼音、九键、14 键或五笔编码时，这一排隐藏，候选条顶部就是拼音输入行，下方显示读音和候选字；候选条高度 44dp 与功能键相同，没有重复预览行，三行间距/字号略放大；字符联想时最右侧有“返回”可回到功能键；粘贴建议出现时优先显示粘贴并隐藏这一排。");
+        addBullet(parent, "悬浮与表情：悬浮键盘顶部把手可拖动移动窗口，旁边 **−/+** 按钮按整体比例缩小/放大（范围 **60%–100%**，默认 96%，设置会记住）；再点悬浮键恢复贴底。表情按钮打开 6 列大间距 emoji 面板，可上下滚动；底部左边「返回」、右边「删除」。横屏下 26键/英文/九键/14键/五笔的字母行左右分体，左右键组更窄并靠近两侧。");
+        addBullet(parent, "底部功能栏：四个功能键可分别设置为切换输入模式、复制、粘贴、剪贴板、手写、26 键、九键、14 键、五笔、表情、悬浮键盘、收起键盘、翻译、设置或「无」；中间滑动区可移动拼音光标或输入框光标。");
+        addBullet(parent, "输入模式：把功能键设为「切换输入模式」后，按设置中的输入模式切换顺序循环，默认中文拼音 → 9键 → 14键 → 五笔 → 手写；可在设置里调整顺序和启用项。中/英键用于切换语言。");
         addBullet(parent, "字母提示与长按：字母上方显示数字/符号提示；长按字母可选择大写、符号或小写。");
         addBullet(parent, "外观与高度：自动跟随系统或手动选择浅色/深色；竖屏和横屏键盘高度可在 80%–140% 分别调整、互不影响，并可在「键盘高度预览」里切换方向实时查看实际大小。");
     }
@@ -775,12 +898,27 @@ public final class SettingsActivity extends Activity {
 
     private void addBullet(LinearLayout parent, String text) {
         TextView tv = new TextView(this);
-        tv.setText("• " + text);
+        tv.setText(boldBullet("• " + text));
         tv.setTextSize(13f);
         tv.setTextColor(p.subText);
         tv.setLineSpacing(dp(1), 1.12f);
         tv.setPadding(0, 0, 0, dp(5));
         parent.addView(tv);
+    }
+
+    /** Convert **important** markers into bold spans. */
+    private CharSequence boldBullet(String text) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        String[] parts = text.split("\\*\\*", -1);
+        for (int i = 0; i < parts.length; i++) {
+            int start = sb.length();
+            sb.append(parts[i]);
+            if ((i & 1) == 1 && sb.length() > start) {
+                sb.setSpan(new StyleSpan(Typeface.BOLD), start, sb.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return sb;
     }
 
     private void toast(String text) {

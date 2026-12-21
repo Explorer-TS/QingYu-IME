@@ -171,7 +171,7 @@ public final class HandwritingView extends View {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         if (width == 0) width = Math.round(320 * getResources().getDisplayMetrics().density);
-        setMeasuredDimension(width, Math.round(dp(240f * heightScale)));
+        setMeasuredDimension(width, Math.round(dp(KeyboardView.STANDARD_HEIGHT_DP * heightScale)));
     }
 
     @Override

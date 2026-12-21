@@ -1,6 +1,7 @@
 package com.local.qingyuime.ime;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Layout;
@@ -34,7 +35,10 @@ import java.util.List;
  */
 public final class ImeView extends LinearLayout {
     private static final float CANDIDATE_BAR_HEIGHT_DP = 54f;
-    private static final float CLIP_SUGGEST_HEIGHT_DP = 42f;
+    private static final float CLIP_SUGGEST_HEIGHT_DP = 44f;
+    private static final float INPUT_STRIP_HEIGHT_DP = 44f;
+    private static final float COMPACT_CANDIDATE_HEIGHT_DP = 44f;
+    private static final float CANDIDATE_BACK_WIDTH_DP = 46f;
     private static final String[][] TRANSLATE_SOURCE_LANGUAGES = {
             {"auto", "自动"},
             {"zh-Hans", "简体中文"},
@@ -62,7 +66,23 @@ public final class ImeView extends LinearLayout {
     private final FrameLayout candidateHolder;
     private final TextView emptyHint;
     private final TextView clipSuggestView;
+    private final TextView candidateBack;
+    private final FrameLayout inputStrip;
+    private final LinearLayout inputActionBar;
+    private final TextView inputPreview;
+    private final UtilityKeyView[] topSlots = new UtilityKeyView[6];
+    private final UtilityAction[] topSlotActions = {
+            UtilityAction.EMOJI, UtilityAction.COPY, UtilityAction.PASTE,
+            UtilityAction.FLOATING, UtilityAction.UNDO, UtilityAction.HIDE_KEYBOARD
+    };
     private final FrameLayout content;
+    private final EmojiPanelView emojiPanel;
+    private final LinearLayout floatingHandle;
+    private final TextView floatingDrag;
+    private final TextView floatingMinus;
+    private final TextView floatingPlus;
+    private float floatingDragLastX;
+    private float floatingDragLastY;
     private final KeyboardView keyboard;
     private final HandwritingView handwriting;
     private final SymbolPanelView symbolPanel;
@@ -73,6 +93,7 @@ public final class ImeView extends LinearLayout {
     private TextView clipTitle;
     private TextView clipNote;
     private final LinearLayout utilityBar;
+    private boolean floating;
     private final UtilityKeyView[] utilitySlots = new UtilityKeyView[4];
     private final UtilityAction[] slotActions = {
             UtilityAction.SWITCH_IME, UtilityAction.TRANSLATE,
@@ -113,6 +134,7 @@ public final class ImeView extends LinearLayout {
     private Page currentPage = Page.CN_QWERTY;
     private boolean currentEnglish = false;
     private List<Candidate> lastCandidates = Collections.emptyList();
+    private boolean lastAssociation;
     private String lastComposing = "";
     private String lastHint = "";
     private int composeCaret = -1;
@@ -159,6 +181,7 @@ public final class ImeView extends LinearLayout {
         composeText.setTextColor(this.palette.accent);
         composeText.setTextSize(11.5f);
         composeText.setGravity(Gravity.CENTER_VERTICAL);
+        composeText.setIncludeFontPadding(false);
         composeText.setPadding(dp(10), 0, dp(10), 0);
         composeText.setSingleLine(true);
         composeText.setClickable(true);
@@ -210,7 +233,97 @@ public final class ImeView extends LinearLayout {
         });
         candidateHolder.addView(clipSuggestView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        candidateBack = new TextView(context);
+        candidateBack.setText("返回");
+        candidateBack.setTextSize(11.5f);
+        candidateBack.setGravity(Gravity.CENTER);
+        candidateBack.setClickable(true);
+        candidateBack.setVisibility(GONE);
+        candidateBack.setOnClickListener(v -> {
+            if (callback != null) callback.onCandidateBack();
+        });
+        candidateHolder.addView(candidateBack, new FrameLayout.LayoutParams(
+                dp(CANDIDATE_BACK_WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+
+        // Floating mode gets a drag handle plus -/+ buttons for uniform scaling.
+        // It is hidden while docked.
+        floatingHandle = new LinearLayout(context);
+        floatingHandle.setOrientation(HORIZONTAL);
+        floatingHandle.setGravity(Gravity.CENTER_VERTICAL);
+        floatingHandle.setPadding(dp(4), 0, dp(2), 0);
+        floatingHandle.setVisibility(GONE);
+        floatingDrag = new TextView(context);
+        floatingDrag.setText("≡ 悬浮键盘 · 按住拖动");
+        floatingDrag.setTextSize(10.5f);
+        floatingDrag.setGravity(Gravity.CENTER_VERTICAL);
+        floatingDrag.setSingleLine(true);
+        floatingDrag.setEllipsize(TextUtils.TruncateAt.END);
+        floatingDrag.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                floatingDragLastX = event.getRawX();
+                floatingDragLastY = event.getRawY();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = event.getRawX() - floatingDragLastX;
+                float dy = event.getRawY() - floatingDragLastY;
+                floatingDragLastX = event.getRawX();
+                floatingDragLastY = event.getRawY();
+                if (callback != null) {
+                    callback.onFloatingMove(Math.round(dx), Math.round(dy));
+                }
+                return true;
+            }
+            return action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
+        });
+        floatingMinus = makeFloatingScaleButton("−");
+        floatingPlus = makeFloatingScaleButton("+");
+        floatingMinus.setOnClickListener(v -> {
+            if (callback != null) callback.onFloatingResize(-5);
+        });
+        floatingPlus.setOnClickListener(v -> {
+            if (callback != null) callback.onFloatingResize(5);
+        });
+        floatingHandle.addView(floatingDrag, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        floatingHandle.addView(floatingMinus, new LinearLayout.LayoutParams(
+                dp(42), ViewGroup.LayoutParams.MATCH_PARENT));
+        floatingHandle.addView(floatingPlus, new LinearLayout.LayoutParams(
+                dp(42), ViewGroup.LayoutParams.MATCH_PARENT));
+        floatingHandle.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(28)));
+        addView(floatingHandle);
         addView(candidateBar);
+
+        // ---- top function row, replaced by input preview while composing ----
+        inputStrip = new FrameLayout(context);
+        inputStrip.setBackgroundColor(this.palette.candidateBg);
+        inputStrip.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(INPUT_STRIP_HEIGHT_DP)));
+        inputActionBar = new LinearLayout(context);
+        inputActionBar.setOrientation(HORIZONTAL);
+        inputActionBar.setGravity(Gravity.CENTER_VERTICAL);
+        inputActionBar.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        for (int i = 0; i < topSlots.length; i++) {
+            topSlots[i] = new UtilityKeyView(context);
+            topSlots[i].setAction(topSlotActions[i]);
+            topSlots[i].setPalette(this.palette);
+            topSlots[i].setIconScale(0.8f);
+            inputActionBar.addView(topSlots[i], new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        }
+        inputStrip.addView(inputActionBar);
+        inputPreview = new TextView(context);
+        inputPreview.setTextColor(this.palette.accent);
+        inputPreview.setTextSize(11.5f);
+        inputPreview.setGravity(Gravity.CENTER_VERTICAL);
+        inputPreview.setPadding(dp(12), 0, dp(12), 0);
+        inputPreview.setSingleLine(true);
+        inputPreview.setEllipsize(TextUtils.TruncateAt.END);
+        inputPreview.setVisibility(GONE);
+        inputStrip.addView(inputPreview, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addView(inputStrip);
 
         // ---- page area ----
         content = new FrameLayout(context);
@@ -237,6 +350,13 @@ public final class ImeView extends LinearLayout {
         symbolPanel.setPalette(this.palette);
         symbolPanel.setVisibility(GONE);
         content.addView(symbolPanel);
+
+        emojiPanel = new EmojiPanelView(context);
+        emojiPanel.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        emojiPanel.setPalette(this.palette);
+        emojiPanel.setVisibility(GONE);
+        content.addView(emojiPanel);
 
         clipboardPanel = buildClipboardPanel(context);
         clipboardPanel.setVisibility(GONE);
@@ -286,6 +406,7 @@ public final class ImeView extends LinearLayout {
         keyboard.setInputCallbacks(callbacks);
         handwriting.setInputCallbacks(callbacks);
         symbolPanel.setInputCallbacks(callbacks);
+        emojiPanel.setInputCallbacks(callbacks);
         langChip.setOnClickListener(v -> callbacks.onToggleLanguage());
         chip26.setOnClickListener(v -> callbacks.onOpenCnQwerty());
         chip9.setOnClickListener(v -> callbacks.onOpenCnT9());
@@ -296,6 +417,11 @@ public final class ImeView extends LinearLayout {
             final int slot = i;
             utilitySlots[i].setOnClickListener(
                     v -> dispatchUtilityAction(slotActions[slot]));
+        }
+        for (int i = 0; i < topSlots.length; i++) {
+            final int slot = i;
+            topSlots[i].setOnClickListener(
+                    v -> dispatchUtilityAction(topSlotActions[slot]));
         }
         cursorPad.setOnMoveListener(direction -> {
             if (callbacks != null) callbacks.onCursorSlide(direction);
@@ -312,12 +438,19 @@ public final class ImeView extends LinearLayout {
     public void setPalette(UiPalette p) {
         if (p == null) return;
         palette = p;
-        setBackgroundColor(p.keyboardBg);
+        setBackgroundColor(floating ? Color.TRANSPARENT : p.keyboardBg);
         toolbarScroll.setBackgroundColor(p.barBg);
         candidateBar.setBackgroundColor(p.candidateBg);
+        inputStrip.setBackgroundColor(p.candidateBg);
+        inputPreview.setTextColor(p.accent);
+        floatingHandle.setBackgroundColor(p.barBg);
+        floatingDrag.setTextColor(p.subText);
+        floatingMinus.setTextColor(p.subText);
+        floatingPlus.setTextColor(p.subText);
         composeText.setTextColor(p.accent);
         emptyHint.setTextColor(p.subText);
         clipSuggestView.setTextColor(p.text);
+        candidateBack.setTextColor(p.accent);
         clipboardPanel.setBackgroundColor(p.panelBg);
         clipTitle.setTextColor(p.text);
         clipNote.setTextColor(p.subText);
@@ -325,7 +458,9 @@ public final class ImeView extends LinearLayout {
         keyboard.setPalette(p);
         handwriting.setPalette(p);
         symbolPanel.setPalette(p);
+        emojiPanel.setPalette(p);
         for (UtilityKeyView key : utilitySlots) key.setPalette(p);
+        for (UtilityKeyView key : topSlots) key.setPalette(p);
         cursorPad.setPalette(p);
         voicePanel.setPalette(p);
         applyActionButtonStyle();
@@ -357,6 +492,7 @@ public final class ImeView extends LinearLayout {
         clipSuggestionText = value;
         renderCandidates();
         updateCandidateBarVisibility();
+        updateInputStrip();
     }
 
     /** True while an idle paste suggestion is waiting to be shown. */
@@ -364,9 +500,28 @@ public final class ImeView extends LinearLayout {
         return clipSuggestionText != null && !clipSuggestionText.trim().isEmpty();
     }
 
+    private TextView makeFloatingScaleButton(String text) {
+        TextView v = new TextView(getContext());
+        v.setText(text);
+        v.setTextSize(16f);
+        v.setGravity(Gravity.CENTER);
+        v.setClickable(true);
+        v.setFocusable(true);
+        v.setContentDescription("+".equals(text) ? "放大悬浮键盘" : "缩小悬浮键盘");
+        return v;
+    }
+
     private void applyHeight() {
         toolbarScroll.getLayoutParams().height = dp(34f * heightScale);
         composeText.getLayoutParams().height = dp(16f * heightScale);
+        inputStrip.getLayoutParams().height = dp(INPUT_STRIP_HEIGHT_DP * heightScale);
+        ViewGroup.LayoutParams backLp = candidateBack.getLayoutParams();
+        backLp.width = dp(CANDIDATE_BACK_WIDTH_DP * heightScale);
+        candidateBack.setLayoutParams(backLp);
+        floatingHandle.getLayoutParams().height = dp(28f * heightScale);
+        floatingDrag.setTextSize(10.5f * heightScale);
+        floatingMinus.setTextSize(18f * heightScale);
+        floatingPlus.setTextSize(18f * heightScale);
         clipboardPanel.getLayoutParams().height = dp(240f * heightScale);
         translatePanel.getLayoutParams().height = dp(240f * heightScale);
         clipActionsRow.getLayoutParams().height = dp(36f * heightScale);
@@ -386,6 +541,8 @@ public final class ImeView extends LinearLayout {
         }
         emptyHint.setTextSize(12f * heightScale);
         composeText.setTextSize(11.5f * heightScale);
+        candidateBack.setTextSize(11.5f * heightScale);
+        inputPreview.setTextSize(11.5f * heightScale);
         clipSuggestView.setTextSize(12.5f * heightScale);
         clipTitle.setTextSize(15f * heightScale);
         clipNote.setTextSize(11f * heightScale);
@@ -405,7 +562,9 @@ public final class ImeView extends LinearLayout {
         keyboard.setHeightScale(heightScale);
         handwriting.setHeightScale(heightScale);
         symbolPanel.setHeightScale(heightScale);
+        emojiPanel.setHeightScale(heightScale);
         for (UtilityKeyView key : utilitySlots) key.setHeightScale(heightScale);
+        for (UtilityKeyView key : topSlots) key.setHeightScale(heightScale);
         cursorPad.setHeightScale(heightScale);
         voicePanel.setHeightScale(heightScale);
         updateVoicePanelHeight();
@@ -437,7 +596,39 @@ public final class ImeView extends LinearLayout {
                 slotActions[i] = actions[i];
             }
             utilitySlots[i].setAction(slotActions[i]);
+            utilitySlots[i].setVisibility(
+                    slotActions[i] == UtilityAction.NONE ? GONE : VISIBLE);
         }
+    }
+
+    public void setTopUtilitySlots(UtilityAction[] actions) {
+        for (int i = 0; i < topSlots.length; i++) {
+            if (actions != null && i < actions.length && actions[i] != null) {
+                topSlotActions[i] = actions[i];
+            }
+            topSlots[i].setAction(topSlotActions[i]);
+            topSlots[i].setVisibility(
+                    topSlotActions[i] == UtilityAction.NONE ? GONE : VISIBLE);
+        }
+    }
+
+    public void setFloatingScalePercent(int percent) {
+        if (floatingDrag != null) {
+            floatingDrag.setText("≡ 悬浮键盘 " + percent + "% · 拖动移动");
+        }
+    }
+
+    public void setFloating(boolean on) {
+        floating = on;
+        floatingHandle.setVisibility(on ? VISIBLE : GONE);
+        setPadding(0, 0, 0, 0);
+        setBackgroundColor(on ? Color.TRANSPARENT : palette.keyboardBg);
+        requestLayout();
+        invalidate();
+    }
+
+    public boolean isFloating() {
+        return floating;
     }
 
     private void dispatchUtilityAction(UtilityAction action) {
@@ -463,6 +654,23 @@ public final class ImeView extends LinearLayout {
                 break;
             case CN_T9:
                 callback.onOpenCnT9();
+                break;
+            case CN_FOURTEEN:
+                callback.onOpenCnFourteen();
+                break;
+            case CN_WUBI:
+                callback.onOpenCnWubi();
+                break;
+            case EMOJI:
+                callback.onOpenEmoji();
+                break;
+            case UNDO:
+                if (callback != null) callback.onUndo();
+                break;
+            case FLOATING:
+                if (callback != null) callback.onFloatingChanged(!floating);
+                break;
+            case NONE:
                 break;
             case HIDE_KEYBOARD:
                 callback.onHideKeyboard();
@@ -502,7 +710,8 @@ public final class ImeView extends LinearLayout {
 
     private void applyToolbarChipStyles() {
         boolean chineseMode = !currentEnglish && (currentPage == Page.CN_QWERTY
-                || currentPage == Page.T9 || currentPage == Page.HANDWRITING);
+                || currentPage == Page.T9 || currentPage == Page.FOURTEEN
+                || currentPage == Page.WUBI || currentPage == Page.HANDWRITING);
         setChipActive(langChip, chineseMode);
         setChipActive(chip26, currentPage == Page.CN_QWERTY && !currentEnglish);
         setChipActive(chip9, currentPage == Page.T9 && !currentEnglish);
@@ -859,11 +1068,12 @@ public final class ImeView extends LinearLayout {
         // Symbol page normally hides the strip, but show it when an @ email
         // suffix list is waiting there.
         boolean hiddenForPage = (currentPage == Page.SYMBOL && lastCandidates.isEmpty())
-                || currentPage == Page.TRANSLATE;
+                || currentPage == Page.TRANSLATE || currentPage == Page.EMOJI;
         boolean hiddenForVoice = voicePanel.getVisibility() == VISIBLE;
         // No pinyin/composition and no candidate means there is nothing to
         // show in the strip; keep the familiar behavior of hiding it when idle.
-        boolean idle = lastComposing.isEmpty() && lastCandidates.isEmpty();
+        boolean composing = !lastComposing.isEmpty();
+        boolean idle = !composing && lastCandidates.isEmpty();
         boolean showClipSuggestion = shouldShowClipSuggestion();
         // The handwriting page has no pinyin row and its candidate row is the
         // only way to choose ink. Keep its reserved height while hidden so
@@ -878,7 +1088,8 @@ public final class ImeView extends LinearLayout {
         } else {
             boolean visible = !idle || showClipSuggestion;
             int target = visible
-                    ? dp((showClipSuggestion ? CLIP_SUGGEST_HEIGHT_DP
+                    ? dp((composing ? COMPACT_CANDIDATE_HEIGHT_DP
+                            : showClipSuggestion ? CLIP_SUGGEST_HEIGHT_DP
                             : CANDIDATE_BAR_HEIGHT_DP) * heightScale)
                     : 0;
             // No height animation: changing the IME window height while
@@ -940,14 +1151,17 @@ public final class ImeView extends LinearLayout {
         currentPage = page;
         currentEnglish = english;
         boolean isSymbol = page == Page.SYMBOL;
+        boolean isEmoji = page == Page.EMOJI;
         boolean isTranslate = page == Page.TRANSLATE;
         toolbarScroll.setVisibility(GONE);
         updateCandidateBarVisibility();
         boolean showKeyboard = page == Page.EN_QWERTY || page == Page.CN_QWERTY
-                || page == Page.T9 || page == Page.NUMBER;
+                || page == Page.T9 || page == Page.FOURTEEN
+                || page == Page.WUBI || page == Page.NUMBER;
         keyboard.setVisibility(showKeyboard ? VISIBLE : GONE);
         handwriting.setVisibility(page == Page.HANDWRITING ? VISIBLE : GONE);
         symbolPanel.setVisibility(isSymbol ? VISIBLE : GONE);
+        emojiPanel.setVisibility(isEmoji ? VISIBLE : GONE);
         clipboardPanel.setVisibility(page == Page.CLIPBOARD ? VISIBLE : GONE);
         translatePanel.setVisibility(isTranslate ? VISIBLE : GONE);
         if (showKeyboard) {
@@ -955,19 +1169,77 @@ public final class ImeView extends LinearLayout {
         }
         updateVoicePanelHeight();
         applyToolbarChipStyles();
+        updateInputStrip();
     }
 
     public void setCandidates(List<Candidate> candidates, String composing, String hint) {
+        setCandidates(candidates, composing, hint, false);
+    }
+
+    public void setCandidates(List<Candidate> candidates, String composing, String hint,
+                              boolean association) {
         lastCandidates = candidates == null
                 ? Collections.emptyList() : new ArrayList<>(candidates);
         lastComposing = composing == null ? "" : composing;
         lastHint = hint == null ? "" : hint;
+        lastAssociation = association;
         renderCandidates();
         updateCandidateBarVisibility();
+        updateInputStrip();
+    }
+
+    private void setCandidateBackVisible(boolean visible) {
+        if (candidateBack == null) return;
+        candidateBack.setVisibility(visible ? VISIBLE : GONE);
+        int target = visible ? dp(CANDIDATE_BACK_WIDTH_DP * heightScale) : 0;
+        ViewGroup.LayoutParams lp = candidateScroll.getLayoutParams();
+        if (lp instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) lp;
+            if (flp.rightMargin != target) {
+                flp.rightMargin = target;
+                candidateScroll.setLayoutParams(flp);
+            }
+        }
+        ViewGroup.LayoutParams hintLp = emptyHint.getLayoutParams();
+        if (hintLp instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams hlp = (FrameLayout.LayoutParams) hintLp;
+            if (hlp.rightMargin != target) {
+                hlp.rightMargin = target;
+                emptyHint.setLayoutParams(hlp);
+            }
+        }
+    }
+
+    private void updateInputStrip() {
+        if (inputPreview == null || inputActionBar == null) return;
+        // The candidate bar's top pinyin row is the preview. While composing
+        // (or while a paste suggestion is showing) the function row is hidden,
+        // so there is no duplicate pinyin preview row below it.
+        if (shouldShowClipSuggestion() || !lastComposing.isEmpty()) {
+            inputPreview.setText("");
+            inputPreview.setVisibility(GONE);
+            inputActionBar.setVisibility(GONE);
+            inputStrip.setVisibility(GONE);
+            return;
+        }
+        inputStrip.setVisibility(VISIBLE);
+        inputPreview.setText("");
+        inputPreview.setVisibility(GONE);
+        inputActionBar.setVisibility(VISIBLE);
     }
 
     private void renderCandidates() {
         candidateRow.removeAllViews();
+        boolean compact = !lastComposing.isEmpty();
+        setCandidateBackVisible(lastAssociation && !lastCandidates.isEmpty()
+                && !shouldShowClipSuggestion());
+        candidateBar.setOrientation(VERTICAL);
+        composeText.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp((compact ? 15f : 16f) * heightScale)));
+        composeText.setTextSize((compact ? 11.5f : 11.5f) * heightScale);
+        candidateHolder.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         renderComposeText();
         composeText.setVisibility(lastComposing.isEmpty() ? GONE : VISIBLE);
         if (shouldShowClipSuggestion()) {
@@ -989,7 +1261,7 @@ public final class ImeView extends LinearLayout {
                 item.setOrientation(LinearLayout.VERTICAL);
                 item.setGravity(Gravity.CENTER);
                 item.setClickable(true);
-                item.setPadding(dp(4), 0, dp(4), 0);
+                item.setPadding(dp(3), 0, dp(3), 0);
                 item.setOnClickListener(v -> {
                     if (callback != null) callback.onCandidate(candidate);
                 });
@@ -997,7 +1269,7 @@ public final class ImeView extends LinearLayout {
                 if (!reading.isEmpty()) {
                     TextView readingView = new TextView(getContext());
                     readingView.setText(reading);
-                    readingView.setTextSize(9.5f * heightScale);
+                    readingView.setTextSize((compact ? 8.5f : 8.5f) * heightScale);
                     readingView.setTextColor(palette.subText);
                     readingView.setGravity(Gravity.CENTER);
                     readingView.setSingleLine(true);
@@ -1010,7 +1282,8 @@ public final class ImeView extends LinearLayout {
                 }
                 TextView tv = new TextView(getContext());
                 tv.setText(candidate.text);
-                tv.setTextSize((isHan(candidate.text) ? 18f : 16.5f) * heightScale);
+                tv.setTextSize((compact ? (isHan(candidate.text) ? 15.5f : 14f)
+                        : (isHan(candidate.text) ? 16.5f : 15f)) * heightScale);
                 tv.setTextColor(i == 0 ? palette.accent : palette.text);
                 if (i == 0) tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                 tv.setGravity(Gravity.CENTER);
@@ -1074,6 +1347,7 @@ public final class ImeView extends LinearLayout {
         if (clipSuggestionText == null || clipSuggestionText.trim().isEmpty()) return false;
         if (!lastComposing.isEmpty() || !lastCandidates.isEmpty()) return false;
         return currentPage == Page.CN_QWERTY || currentPage == Page.T9
+                || currentPage == Page.FOURTEEN || currentPage == Page.WUBI
                 || currentPage == Page.EN_QWERTY;
     }
 
