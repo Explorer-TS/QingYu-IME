@@ -72,6 +72,8 @@ public interface InputCallbacks {
 
     void onFloatingResize(int deltaPercent);
 
+    void onFloatingResizeTo(int percent);
+
     void onOpenTranslate();
 
     void onTranslateTarget(String targetCode);

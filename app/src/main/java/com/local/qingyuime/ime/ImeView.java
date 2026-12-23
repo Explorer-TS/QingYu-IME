@@ -24,20 +24,23 @@ import android.widget.TextView;
 
 import com.local.qingyuime.TranslateClient;
 import com.local.qingyuime.UiPalette;
+import com.local.qingyuime.Prefs;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.text.Normalizer;
 
 /**
  * Root input view: mode toolbar, candidate strip, active page and the two
  * configurable bottom utility keys (switch IME / copy by default).
  */
 public final class ImeView extends LinearLayout {
-    private static final float CANDIDATE_BAR_HEIGHT_DP = 54f;
-    private static final float CLIP_SUGGEST_HEIGHT_DP = 44f;
-    private static final float INPUT_STRIP_HEIGHT_DP = 44f;
-    private static final float COMPACT_CANDIDATE_HEIGHT_DP = 44f;
+    private static final float CANDIDATE_BAR_HEIGHT_DP = 36f;
+    private static final float CLIP_SUGGEST_HEIGHT_DP = 36f;
+    private static final float INPUT_STRIP_HEIGHT_DP = 36f;
+    private static final float COMPACT_CANDIDATE_HEIGHT_DP = 36f;
+    private static final float SHORT_CANDIDATE_HEIGHT_DP = 36f;
     private static final float CANDIDATE_BACK_WIDTH_DP = 46f;
     private static final String[][] TRANSLATE_SOURCE_LANGUAGES = {
             {"auto", "自动"},
@@ -94,6 +97,15 @@ public final class ImeView extends LinearLayout {
     private TextView clipNote;
     private final LinearLayout utilityBar;
     private boolean floating;
+    private int floatingScalePercent = 96;
+    private boolean floatingBorderResizing;
+    private boolean floatingBorderHorizontal;
+    private boolean floatingBorderLeft;
+    private float floatingResizeStartRawX;
+    private float floatingResizeStartRawY;
+    private float floatingResizeStartWidth;
+    private float floatingResizeStartHeight;
+    private int floatingResizeStartPercent;
     private final UtilityKeyView[] utilitySlots = new UtilityKeyView[4];
     private final UtilityAction[] slotActions = {
             UtilityAction.SWITCH_IME, UtilityAction.TRANSLATE,
@@ -176,7 +188,8 @@ public final class ImeView extends LinearLayout {
         candidateBar = new LinearLayout(context);
         candidateBar.setOrientation(VERTICAL);
         candidateBar.setBackgroundColor(this.palette.candidateBg);
-        candidateBar.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(54)));
+        candidateBar.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(CANDIDATE_BAR_HEIGHT_DP)));
+        candidateBar.setPadding(0, 0, 0, dp(5));
         composeText = new TextView(context);
         composeText.setTextColor(this.palette.accent);
         composeText.setTextSize(11.5f);
@@ -253,7 +266,7 @@ public final class ImeView extends LinearLayout {
         floatingHandle.setPadding(dp(4), 0, dp(2), 0);
         floatingHandle.setVisibility(GONE);
         floatingDrag = new TextView(context);
-        floatingDrag.setText("≡ 悬浮键盘 · 按住拖动");
+        floatingDrag.setText("≡ 悬浮键盘 · 拖动/边框缩放");
         floatingDrag.setTextSize(10.5f);
         floatingDrag.setGravity(Gravity.CENTER_VERTICAL);
         floatingDrag.setSingleLine(true);
@@ -515,6 +528,7 @@ public final class ImeView extends LinearLayout {
         toolbarScroll.getLayoutParams().height = dp(34f * heightScale);
         composeText.getLayoutParams().height = dp(16f * heightScale);
         inputStrip.getLayoutParams().height = dp(INPUT_STRIP_HEIGHT_DP * heightScale);
+        candidateBar.setPadding(0, 0, 0, dp(5f * heightScale));
         ViewGroup.LayoutParams backLp = candidateBack.getLayoutParams();
         backLp.width = dp(CANDIDATE_BACK_WIDTH_DP * heightScale);
         candidateBack.setLayoutParams(backLp);
@@ -523,7 +537,7 @@ public final class ImeView extends LinearLayout {
         floatingMinus.setTextSize(18f * heightScale);
         floatingPlus.setTextSize(18f * heightScale);
         clipboardPanel.getLayoutParams().height = dp(240f * heightScale);
-        translatePanel.getLayoutParams().height = dp(240f * heightScale);
+        translatePanel.getLayoutParams().height = dp(260f * heightScale);
         clipActionsRow.getLayoutParams().height = dp(36f * heightScale);
         utilityBar.getLayoutParams().height = dp(36f * heightScale);
 
@@ -535,7 +549,7 @@ public final class ImeView extends LinearLayout {
         }
 
         for (TextView chip : chips) {
-            chip.setTextSize(11f * heightScale);
+            chip.setTextSize(12.5f * heightScale);
             int vpad = Math.round(dp(3f) * heightScale);
             chip.setPadding(dp(7), vpad, dp(7), vpad);
         }
@@ -613,13 +627,87 @@ public final class ImeView extends LinearLayout {
     }
 
     public void setFloatingScalePercent(int percent) {
+        floatingScalePercent = percent;
         if (floatingDrag != null) {
-            floatingDrag.setText("≡ 悬浮键盘 " + percent + "% · 拖动移动");
+            floatingDrag.setText("≡ 悬浮键盘 " + percent + "% · 拖动/边框缩放");
+        }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (floating) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (startFloatingBorderResize(ev)) return true;
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (floatingBorderResizing) {
+                        updateFloatingBorderResize(ev);
+                        return true;
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (floatingBorderResizing) {
+                        floatingBorderResizing = false;
+                        return true;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    private boolean startFloatingBorderResize(MotionEvent ev) {
+        int width = getWidth();
+        int height = getHeight();
+        if (width <= 0 || height <= 0) return false;
+        float x = ev.getX();
+        float y = ev.getY();
+        // The top strip belongs to the drag handle; the other three borders
+        // resize the floating window while the service keeps its aspect ratio.
+        if (y <= dp(28f * heightScale)) return false;
+        float edge = dp(12f);
+        boolean left = x <= edge;
+        boolean right = x >= width - edge;
+        boolean bottom = y >= height - edge;
+        if (!left && !right && !bottom) return false;
+        floatingBorderHorizontal = left || right;
+        floatingBorderLeft = left;
+        floatingResizeStartRawX = ev.getRawX();
+        floatingResizeStartRawY = ev.getRawY();
+        floatingResizeStartWidth = width;
+        floatingResizeStartHeight = height;
+        floatingResizeStartPercent = floatingScalePercent;
+        floatingBorderResizing = true;
+        return true;
+    }
+
+    private void updateFloatingBorderResize(MotionEvent ev) {
+        float factor;
+        if (floatingBorderHorizontal) {
+            float dx = ev.getRawX() - floatingResizeStartRawX;
+            float delta = floatingBorderLeft ? -dx : dx;
+            float width = Math.max(1f, floatingResizeStartWidth + delta);
+            factor = width / Math.max(1f, floatingResizeStartWidth);
+        } else {
+            float dy = ev.getRawY() - floatingResizeStartRawY;
+            float height = Math.max(1f, floatingResizeStartHeight + dy);
+            factor = height / Math.max(1f, floatingResizeStartHeight);
+        }
+        int percent = Math.round(floatingResizeStartPercent * factor);
+        percent = Math.max(Prefs.MIN_FLOATING_SCALE,
+                Math.min(Prefs.MAX_FLOATING_SCALE, percent));
+        if (percent != floatingScalePercent && callback != null) {
+            callback.onFloatingResizeTo(percent);
         }
     }
 
     public void setFloating(boolean on) {
         floating = on;
+        floatingBorderResizing = false;
         floatingHandle.setVisibility(on ? VISIBLE : GONE);
         setPadding(0, 0, 0, 0);
         setBackgroundColor(on ? Color.TRANSPARENT : palette.keyboardBg);
@@ -745,7 +833,7 @@ public final class ImeView extends LinearLayout {
         panel.setBackgroundColor(palette.panelBg);
         panel.setPadding(dp(10), dp(8), dp(10), dp(8));
         panel.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(240)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(260)));
 
         clipTitle = new TextView(context);
         clipTitle.setText("剪贴板");
@@ -823,93 +911,119 @@ public final class ImeView extends LinearLayout {
         translateSourceView.setText("翻译当前输入框；选中文字时只翻译选区。");
         panel.addView(translateSourceView);
 
-        HorizontalScrollView sourceScroll = new HorizontalScrollView(context);
-        sourceScroll.setHorizontalScrollBarEnabled(false);
-        sourceScroll.setFillViewport(false);
-        translateSourceChipsRow = new LinearLayout(context);
-        translateSourceChipsRow.setOrientation(HORIZONTAL);
-        translateSourceChipsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout sourceArea = new LinearLayout(context);
+        sourceArea.setOrientation(HORIZONTAL);
+        sourceArea.setGravity(Gravity.CENTER_VERTICAL);
         TextView sourceLabel = new TextView(context);
         sourceLabel.setText("原文");
         sourceLabel.setTextColor(palette.subText);
-        sourceLabel.setTextSize(10.5f);
-        sourceLabel.setPadding(0, 0, dp(6), 0);
-        translateSourceChipsRow.addView(sourceLabel);
-        for (String[] lang : TRANSLATE_SOURCE_LANGUAGES) {
-            final String code = lang[0];
-            TextView chip = new TextView(context);
-            chip.setText(lang[1]);
-            chip.setTextColor(palette.chipText);
-            chip.setTextSize(11f);
-            chip.setGravity(Gravity.CENTER);
-            chip.setSingleLine(true);
-            chip.setPadding(dp(9), dp(4), dp(9), dp(4));
-            chip.setClickable(true);
-            chip.setBackground(roundRect(palette.chipBg, 0, 6f));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = dp(5);
-            chip.setLayoutParams(lp);
-            chip.setOnClickListener(v -> {
-                if (translateRequestBusy) return;
-                translateSourceCode = code;
-                translateTargetCode = null;
-                applyTranslateChipStyles();
-                applyTranslateSourceChipStyles();
-                translateResultView.setText("");
-                translateStatusView.setText("已选择原文语言；点一种目标语言开始离线翻译");
-                translateRequestBusy = false;
-                setTranslateButtonEnabled(translateReplaceButton, false);
-                setTranslateButtonEnabled(translateCopyButton, false);
-                if (callback != null) callback.onTranslateSource(code);
-            });
-            translateSourceChipsRow.addView(chip);
-            translateSourceChips.add(chip);
-        }
-        sourceScroll.addView(translateSourceChipsRow, new HorizontalScrollView.LayoutParams(
+        sourceLabel.setTextSize(11.5f);
+        sourceLabel.setPadding(0, 0, dp(4), 0);
+        sourceArea.addView(sourceLabel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        panel.addView(sourceScroll, new LinearLayout.LayoutParams(
+        translateSourceChipsRow = new LinearLayout(context);
+        translateSourceChipsRow.setOrientation(VERTICAL);
+        sourceArea.addView(translateSourceChipsRow, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        for (int start = 0; start < TRANSLATE_SOURCE_LANGUAGES.length; start += 5) {
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            int count = Math.min(5, TRANSLATE_SOURCE_LANGUAGES.length - start);
+            for (int j = 0; j < count; j++) {
+                final String code = TRANSLATE_SOURCE_LANGUAGES[start + j][0];
+                TextView chip = new TextView(context);
+                chip.setText(TRANSLATE_SOURCE_LANGUAGES[start + j][1]);
+                chip.setTextColor(palette.chipText);
+                chip.setTextSize(12.5f);
+                chip.setGravity(Gravity.CENTER);
+                chip.setSingleLine(true);
+                chip.setPadding(dp(2), dp(2), dp(2), dp(2));
+                chip.setClickable(true);
+                chip.setBackground(roundRect(palette.chipBg, 0, 6f));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                lp.leftMargin = dp(2);
+                lp.rightMargin = dp(2);
+                chip.setLayoutParams(lp);
+                chip.setOnClickListener(v -> {
+                    if (translateRequestBusy) return;
+                    translateSourceCode = code;
+                    translateTargetCode = null;
+                    applyTranslateChipStyles();
+                    applyTranslateSourceChipStyles();
+                    translateResultView.setText("");
+                    translateStatusView.setText("已选择原文语言；点一种目标语言开始离线翻译");
+                    translateRequestBusy = false;
+                    setTranslateButtonEnabled(translateReplaceButton, false);
+                    setTranslateButtonEnabled(translateCopyButton, false);
+                    if (callback != null) callback.onTranslateSource(code);
+                });
+                row.addView(chip);
+                translateSourceChips.add(chip);
+            }
+            for (int j = count; j < 5; j++) {
+                row.addView(new View(context), new LinearLayout.LayoutParams(
+                        0, 1, 1f));
+            }
+            translateSourceChipsRow.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        panel.addView(sourceArea, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        HorizontalScrollView languageScroll = new HorizontalScrollView(context);
-        languageScroll.setHorizontalScrollBarEnabled(false);
-        languageScroll.setFillViewport(false);
-        translateChipsRow = new LinearLayout(context);
-        translateChipsRow.setOrientation(HORIZONTAL);
-        translateChipsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout targetArea = new LinearLayout(context);
+        targetArea.setOrientation(HORIZONTAL);
+        targetArea.setGravity(Gravity.CENTER_VERTICAL);
         TextView targetLabel = new TextView(context);
         targetLabel.setText("译文");
         targetLabel.setTextColor(palette.subText);
-        targetLabel.setTextSize(10.5f);
-        targetLabel.setPadding(0, 0, dp(6), 0);
-        translateChipsRow.addView(targetLabel);
-        for (String[] lang : TranslateClient.LANGUAGES) {
-            final String code = lang[0];
-            TextView chip = new TextView(context);
-            chip.setText(lang[1]);
-            chip.setTextColor(palette.chipText);
-            chip.setTextSize(11f);
-            chip.setGravity(Gravity.CENTER);
-            chip.setSingleLine(true);
-            chip.setPadding(dp(9), dp(4), dp(9), dp(4));
-            chip.setClickable(true);
-            chip.setBackground(roundRect(palette.chipBg, 0, 6f));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = dp(5);
-            chip.setLayoutParams(lp);
-            chip.setOnClickListener(v -> {
-                if (translateRequestBusy) return;
-                translateTargetCode = code;
-                applyTranslateChipStyles();
-                if (callback != null) callback.onTranslateTarget(code);
-            });
-            translateChipsRow.addView(chip);
-            translateChips.add(chip);
-        }
-        languageScroll.addView(translateChipsRow, new HorizontalScrollView.LayoutParams(
+        targetLabel.setTextSize(11.5f);
+        targetLabel.setPadding(0, 0, dp(4), 0);
+        targetArea.addView(targetLabel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        panel.addView(languageScroll, new LinearLayout.LayoutParams(
+        translateChipsRow = new LinearLayout(context);
+        translateChipsRow.setOrientation(VERTICAL);
+        targetArea.addView(translateChipsRow, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        for (int start = 0; start < TranslateClient.LANGUAGES.length; start += 5) {
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            int count = Math.min(5, TranslateClient.LANGUAGES.length - start);
+            for (int j = 0; j < count; j++) {
+                final String code = TranslateClient.LANGUAGES[start + j][0];
+                TextView chip = new TextView(context);
+                chip.setText(TranslateClient.LANGUAGES[start + j][1]);
+                chip.setTextColor(palette.chipText);
+                chip.setTextSize(12.5f);
+                chip.setGravity(Gravity.CENTER);
+                chip.setSingleLine(true);
+                chip.setPadding(dp(2), dp(2), dp(2), dp(2));
+                chip.setClickable(true);
+                chip.setBackground(roundRect(palette.chipBg, 0, 6f));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                lp.leftMargin = dp(2);
+                lp.rightMargin = dp(2);
+                chip.setLayoutParams(lp);
+                chip.setOnClickListener(v -> {
+                    if (translateRequestBusy) return;
+                    translateTargetCode = code;
+                    applyTranslateChipStyles();
+                    if (callback != null) callback.onTranslateTarget(code);
+                });
+                row.addView(chip);
+                translateChips.add(chip);
+            }
+            for (int j = count; j < 5; j++) {
+                row.addView(new View(context), new LinearLayout.LayoutParams(
+                        0, 1, 1f));
+            }
+            translateChipsRow.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        panel.addView(targetArea, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         translateStatusView = new TextView(context);
@@ -969,7 +1083,7 @@ public final class ImeView extends LinearLayout {
             boolean active = code.equals(translateTargetCode);
             chip.setBackground(roundRect(active ? palette.chipActiveBg : palette.chipBg, 0, 6f));
             chip.setTextColor(active ? palette.chipActiveText : palette.chipText);
-            chip.setTextSize(11f * heightScale);
+            chip.setTextSize(12.5f * heightScale);
         }
     }
 
@@ -1075,20 +1189,29 @@ public final class ImeView extends LinearLayout {
         boolean composing = !lastComposing.isEmpty();
         boolean idle = !composing && lastCandidates.isEmpty();
         boolean showClipSuggestion = shouldShowClipSuggestion();
-        // The handwriting page has no pinyin row and its candidate row is the
-        // only way to choose ink. Keep its reserved height while hidden so
-        // toggling recognised candidates does not make the whole IME jump.
+        // On the handwriting page the candidate strip takes over the top
+        // function row while ink candidates are showing, like 26-key pinyin.
+        // When there are no candidates the function row is shown at the top.
         boolean stableHandwritingStrip = currentPage == Page.HANDWRITING;
         if (hiddenForPage || hiddenForVoice) {
             setCandidateBarHeight(0);
             candidateBar.setVisibility(GONE);
         } else if (stableHandwritingStrip) {
-            setCandidateBarHeight(dp(CANDIDATE_BAR_HEIGHT_DP * heightScale));
-            candidateBar.setVisibility(idle ? INVISIBLE : VISIBLE);
+            if (!lastCandidates.isEmpty()) {
+                setCandidateBarHeight(dp(INPUT_STRIP_HEIGHT_DP * heightScale));
+                candidateBar.setVisibility(VISIBLE);
+            } else {
+                setCandidateBarHeight(0);
+                candidateBar.setVisibility(GONE);
+            }
         } else {
             boolean visible = !idle || showClipSuggestion;
             int target = visible
-                    ? dp((composing ? COMPACT_CANDIDATE_HEIGHT_DP
+                    ? dp((composing ? (hideComposeRow()
+                            ? SHORT_CANDIDATE_HEIGHT_DP
+                            : currentPage == Page.WUBI
+                            ? CANDIDATE_BAR_HEIGHT_DP
+                            : COMPACT_CANDIDATE_HEIGHT_DP)
                             : showClipSuggestion ? CLIP_SUGGEST_HEIGHT_DP
                             : CANDIDATE_BAR_HEIGHT_DP) * heightScale)
                     : 0;
@@ -1215,7 +1338,8 @@ public final class ImeView extends LinearLayout {
         // The candidate bar's top pinyin row is the preview. While composing
         // (or while a paste suggestion is showing) the function row is hidden,
         // so there is no duplicate pinyin preview row below it.
-        if (shouldShowClipSuggestion() || !lastComposing.isEmpty()) {
+        if (shouldShowClipSuggestion() || !lastComposing.isEmpty()
+                || !lastCandidates.isEmpty()) {
             inputPreview.setText("");
             inputPreview.setVisibility(GONE);
             inputActionBar.setVisibility(GONE);
@@ -1228,24 +1352,52 @@ public final class ImeView extends LinearLayout {
         inputActionBar.setVisibility(VISIBLE);
     }
 
+    /** Pinyin candidate strips show readings over each candidate and no encoded
+     *  text row; association strips likewise have no pinyin to display. */
+    private boolean hideComposeRow() {
+        return currentPage == Page.CN_QWERTY || currentPage == Page.T9
+                || currentPage == Page.FOURTEEN || currentPage == Page.EN_QWERTY
+                || lastAssociation;
+    }
+
+    /** Strip tone marks and spaces so different tones of the same reading still match. */
+    private static String tonelessReading(String reading) {
+        if (reading == null || reading.isEmpty()) return "";
+        String nfd = Normalizer.normalize(reading, Normalizer.Form.NFD);
+        StringBuilder out = new StringBuilder(nfd.length());
+        for (int i = 0; i < nfd.length(); i++) {
+            char c = nfd.charAt(i);
+            if (Character.getType(c) == Character.NON_SPACING_MARK) continue;
+            if (Character.isWhitespace(c)) continue;
+            out.append(Character.toLowerCase(c));
+        }
+        return out.toString();
+    }
+
     private void renderCandidates() {
         candidateRow.removeAllViews();
         boolean compact = !lastComposing.isEmpty();
-        setCandidateBackVisible(lastAssociation && !lastCandidates.isEmpty()
-                && !shouldShowClipSuggestion());
+        candidateBar.setPadding(0, 0, 0, dp((compact ? 2f : 5f) * heightScale));
+        setCandidateBackVisible(shouldShowClipSuggestion()
+                || (lastAssociation && !lastCandidates.isEmpty()));
         candidateBar.setOrientation(VERTICAL);
+        boolean wubiCompact = compact && currentPage == Page.WUBI;
         composeText.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp((compact ? 15f : 16f) * heightScale)));
-        composeText.setTextSize((compact ? 11.5f : 11.5f) * heightScale);
+                dp((compact ? (wubiCompact ? 14f : 16f) : 16f) * heightScale)));
+        composeText.setTextSize((compact ? (wubiCompact ? 10.5f : 11f) : 11.5f)
+                * heightScale);
         candidateHolder.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         renderComposeText();
-        composeText.setVisibility(lastComposing.isEmpty() ? GONE : VISIBLE);
+        composeText.setVisibility(lastComposing.isEmpty() || hideComposeRow()
+                ? GONE : VISIBLE);
         if (shouldShowClipSuggestion()) {
             candidateScroll.setVisibility(GONE);
             emptyHint.setVisibility(GONE);
             clipSuggestView.setVisibility(VISIBLE);
+            clipSuggestView.setPadding(dp(12), 0,
+                    dp(12f + CANDIDATE_BACK_WIDTH_DP * heightScale), 0);
             String preview = clipSuggestionText.replace('\n', ' ').replace('\r', ' ');
             if (preview.length() > 120) preview = preview.substring(0, 120) + "…";
             clipSuggestView.setText("剪贴板：" + preview);
@@ -1255,6 +1407,9 @@ public final class ImeView extends LinearLayout {
         if (!lastCandidates.isEmpty()) {
             candidateScroll.setVisibility(VISIBLE);
             emptyHint.setVisibility(GONE);
+            String firstReading = lastCandidates.get(0).reading;
+            if (firstReading == null) firstReading = "";
+            String firstBaseReading = tonelessReading(firstReading);
             for (int i = 0; i < lastCandidates.size(); i++) {
                 final Candidate candidate = lastCandidates.get(i);
                 LinearLayout item = new LinearLayout(getContext());
@@ -1269,12 +1424,19 @@ public final class ImeView extends LinearLayout {
                 if (!reading.isEmpty()) {
                     TextView readingView = new TextView(getContext());
                     readingView.setText(reading);
-                    readingView.setTextSize((compact ? 8.5f : 8.5f) * heightScale);
+                    readingView.setTextSize((compact ? 8f : 8.5f) * heightScale);
                     readingView.setTextColor(palette.subText);
                     readingView.setGravity(Gravity.CENTER);
                     readingView.setSingleLine(true);
                     readingView.setEllipsize(TextUtils.TruncateAt.END);
                     readingView.setIncludeFontPadding(false);
+                    if (!firstBaseReading.isEmpty()
+                            && firstBaseReading.equals(tonelessReading(reading))) {
+                        readingView.setTypeface(Typeface.create(
+                                "sans-serif", Typeface.BOLD));
+                        readingView.setTextColor(palette.text);
+                        readingView.setTextSize((compact ? 8.4f : 8.8f) * heightScale);
+                    }
                     readingView.setMaxWidth(Math.round(dp(120f * heightScale)));
                     item.addView(readingView, new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1282,7 +1444,7 @@ public final class ImeView extends LinearLayout {
                 }
                 TextView tv = new TextView(getContext());
                 tv.setText(candidate.text);
-                tv.setTextSize((compact ? (isHan(candidate.text) ? 15.5f : 14f)
+                tv.setTextSize((compact ? (isHan(candidate.text) ? 15f : 13.5f)
                         : (isHan(candidate.text) ? 16.5f : 15f)) * heightScale);
                 tv.setTextColor(i == 0 ? palette.accent : palette.text);
                 if (i == 0) tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -1290,6 +1452,28 @@ public final class ImeView extends LinearLayout {
                 tv.setSingleLine(true);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
                 tv.setIncludeFontPadding(false);
+                if (currentPage == Page.EN_QWERTY && !lastComposing.isEmpty()) {
+                    String typed = lastComposing;
+                    int match = 0;
+                    int max = Math.min(typed.length(), candidate.text.length());
+                    while (match < max
+                            && Character.toLowerCase(typed.charAt(match))
+                            == Character.toLowerCase(candidate.text.charAt(match))) {
+                        match++;
+                    }
+                    SpannableString styled = new SpannableString(candidate.text);
+                    if (match > 0) {
+                        styled.setSpan(new StyleSpan(Typeface.BOLD), 0, match,
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                    if (match < candidate.text.length()) {
+                        styled.setSpan(new ForegroundColorSpan(palette.accent),
+                                match, candidate.text.length(),
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                    tv.setText(styled);
+                    tv.setTextColor(palette.text);
+                }
                 item.addView(tv, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 candidateRow.addView(item, new LinearLayout.LayoutParams(

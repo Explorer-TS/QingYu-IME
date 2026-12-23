@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -30,7 +31,9 @@ import android.view.WindowManager;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -38,10 +41,16 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.local.qingyuime.ime.ChineseLayout;
+import com.local.qingyuime.ime.ImeView;
+import com.local.qingyuime.ime.Page;
+import com.local.qingyuime.ime.ShiftStateMachine;
 import com.local.qingyuime.ime.UtilityAction;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Setup + test + keyboard appearance settings. The keyboard itself lives in
@@ -67,6 +76,10 @@ public final class SettingsActivity extends Activity {
     private TextView customEmailValue;
     private TextView customWordValue;
     private TextView modeOrderValue;
+    private View heightPreviewPanel;
+    private ImeView heightPreviewInline;
+    private TextView heightPreviewLabel;
+    private boolean heightPreviewLandscape;
 
     private int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -127,7 +140,11 @@ public final class SettingsActivity extends Activity {
         root.setPadding(dp(18), dp(22), dp(18), dp(24));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        setContentView(scroll);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(p.windowBg);
+        frame.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(frame);
 
         TextView title = new TextView(this);
         title.setText("轻语输入法");
@@ -193,8 +210,8 @@ public final class SettingsActivity extends Activity {
         heightValue = valueView();
         addSettingRow(settingsCard, "竖屏键盘高度", heightValue, null);
         heightSeek = new SeekBar(this);
-        heightSeek.setMax((Prefs.MAX_HEIGHT - Prefs.MIN_HEIGHT) / Prefs.HEIGHT_STEP);
-        heightSeek.setProgress((Prefs.getHeightPercent(this, false) - Prefs.MIN_HEIGHT)
+        heightSeek.setMax((Prefs.maxHeight(false) - Prefs.minHeight(false)) / Prefs.HEIGHT_STEP);
+        heightSeek.setProgress((Prefs.getHeightPercent(this, false) - Prefs.minHeight(false))
                 / Prefs.HEIGHT_STEP);
         heightSeek.setProgressTintList(ColorStateList.valueOf(p.accent));
         heightSeek.setThumbTintList(ColorStateList.valueOf(p.accent));
@@ -203,13 +220,15 @@ public final class SettingsActivity extends Activity {
         heightSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                int percent = Prefs.MIN_HEIGHT + progress * Prefs.HEIGHT_STEP;
+                int percent = Prefs.minHeight(false) + progress * Prefs.HEIGHT_STEP;
                 heightValue.setText(percent + "%");
                 Prefs.setHeightPercent(SettingsActivity.this, percent, false);
+                if (fromUser) updateInlineHeightPreview(false, percent);
             }
 
             @Override
             public void onStartTrackingTouch(SeekBar seekBar) {
+                showInlineHeightPreview(false, Prefs.getHeightPercent(SettingsActivity.this, false));
             }
 
             @Override
@@ -222,8 +241,9 @@ public final class SettingsActivity extends Activity {
         landscapeHeightValue = valueView();
         addSettingRow(settingsCard, "横屏键盘高度", landscapeHeightValue, null);
         landscapeHeightSeek = new SeekBar(this);
-        landscapeHeightSeek.setMax((Prefs.MAX_HEIGHT - Prefs.MIN_HEIGHT) / Prefs.HEIGHT_STEP);
-        landscapeHeightSeek.setProgress((Prefs.getHeightPercent(this, true) - Prefs.MIN_HEIGHT)
+        landscapeHeightSeek.setMax((Prefs.maxHeight(true) - Prefs.minHeight(true))
+                / Prefs.HEIGHT_STEP);
+        landscapeHeightSeek.setProgress((Prefs.getHeightPercent(this, true) - Prefs.minHeight(true))
                 / Prefs.HEIGHT_STEP);
         landscapeHeightSeek.setProgressTintList(ColorStateList.valueOf(p.accent));
         landscapeHeightSeek.setThumbTintList(ColorStateList.valueOf(p.accent));
@@ -232,13 +252,15 @@ public final class SettingsActivity extends Activity {
         landscapeHeightSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                int percent = Prefs.MIN_HEIGHT + progress * Prefs.HEIGHT_STEP;
+                int percent = Prefs.minHeight(true) + progress * Prefs.HEIGHT_STEP;
                 landscapeHeightValue.setText(percent + "%");
                 Prefs.setHeightPercent(SettingsActivity.this, percent, true);
+                if (fromUser) updateInlineHeightPreview(true, percent);
             }
 
             @Override
             public void onStartTrackingTouch(SeekBar seekBar) {
+                showInlineHeightPreview(true, Prefs.getHeightPercent(SettingsActivity.this, true));
             }
 
             @Override
@@ -249,15 +271,11 @@ public final class SettingsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView heightNote = new TextView(this);
-        heightNote.setText("竖屏和横屏各自保存，范围 80% – 140%，互不影响；点下方「键盘高度预览」可切换方向实时查看。");
+        heightNote.setText("竖屏和横屏各自保存：竖屏 60%–150%（100% 为原 135% 高度），横屏 80%–120%（100% 为原 95% 高度），互不影响；拖动当前方向的滑块时，会在本页底部弹出内嵌键盘并实时变化，不再跳转页面。调到另一方向的滑块时，会先提示把手机旋转到对应方向。");
         heightNote.setTextSize(11.5f);
         heightNote.setTextColor(p.subText);
         heightNote.setPadding(dp(4), 0, dp(4), dp(8));
         settingsCard.addView(heightNote);
-        TextView heightPreviewValue = valueView();
-        heightPreviewValue.setText("打开预览");
-        addSettingRow(settingsCard, "键盘高度预览", heightPreviewValue,
-                this::openKeyboardPreview);
         addDivider(settingsCard);
 
         micValue = valueView();
@@ -299,7 +317,7 @@ public final class SettingsActivity extends Activity {
         resetTopLp.bottomMargin = dp(8);
         settingsCard.addView(resetTopSlots, resetTopLp);
         TextView topNote = new TextView(this);
-        topNote.setText("默认从左到右：表情、复制、粘贴、悬浮键盘、撤回、收起键盘。每个位置都可以设为「无」；输入拼音或其他编码时顶部栏隐藏，候选条顶部就是拼音输入行，下方显示读音和候选字，候选条高度 44dp 与功能键相同，没有重复预览行；字符联想时最右侧有“返回”可回到功能键。粘贴建议出现时优先显示粘贴。");
+        topNote.setText("默认从左到右：表情、复制、粘贴、悬浮键盘、撤回、收起键盘。每个位置都可以设为「无」；输入拼音时顶部栏隐藏，候选条只显示候选读音和候选字，不再单独显示输入拼音行；首个候选读音及同音候选读音加粗；五笔编码行保留；字符联想时最右侧有“返回”可回到功能键。粘贴建议出现时优先显示粘贴。");
         topNote.setTextSize(11.5f);
         topNote.setTextColor(p.subText);
         topNote.setLineSpacing(dp(1), 1.12f);
@@ -331,7 +349,7 @@ public final class SettingsActivity extends Activity {
         modeOrderValue = valueView();
         addSettingRow(settingsCard, "输入模式切换顺序", modeOrderValue, this::editInputModeOrder);
         TextView modeOrderNote = new TextView(this);
-        modeOrderNote.setText("点「切换输入模式」时按这个顺序循环；可用：中文拼音、9键、14键、五笔、手写。删除某行即禁用该模式，至少保留一个模式。");
+        modeOrderNote.setText("点「切换输入模式」时按这个顺序循环；可在「输入模式切换顺序」里勾选启用、用 ↑↓ 调整顺序，至少保留一个模式。");
         modeOrderNote.setTextSize(11.5f);
         modeOrderNote.setTextColor(p.subText);
         modeOrderNote.setLineSpacing(dp(1), 1.12f);
@@ -430,6 +448,7 @@ public final class SettingsActivity extends Activity {
         footer.setPadding(0, dp(6), 0, 0);
         root.addView(footer);
 
+        buildInlineHeightPreview(frame);
         refreshSettingValues();
     }
 
@@ -494,29 +513,102 @@ public final class SettingsActivity extends Activity {
     }
 
     private void editInputModeOrder() {
-        final EditText edit = new EditText(this);
-        edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        edit.setMinLines(4);
-        edit.setMaxLines(9);
-        edit.setTextColor(p.text);
-        edit.setHintTextColor(p.subText);
-        edit.setHint("每行一个，例如：中文拼音\n9键\n14键\n五笔\n手写");
-        StringBuilder current = new StringBuilder();
-        for (ChineseLayout mode : Prefs.getInputModeOrder(this)) {
-            if (current.length() > 0) current.append('\n');
-            current.append(Prefs.inputModeLabel(mode));
+        final List<ChineseLayout> current = new ArrayList<>(Prefs.getInputModeOrder(this));
+        final List<ChineseLayout> rowOrder = new ArrayList<>(current);
+        for (ChineseLayout mode : Prefs.INPUT_MODES) {
+            if (!rowOrder.contains(mode)) rowOrder.add(mode);
         }
-        edit.setText(current.toString());
-        new AlertDialog.Builder(this)
-                .setTitle("输入模式切换顺序")
-                .setMessage("每行一个模式，从上到下依次切换；删除某行即禁用该模式。可用：中文拼音、9键、14键、五笔、手写。")
-                .setView(edit)
-                .setPositiveButton("保存", (dialog, which) -> {
-                    Prefs.setInputModeOrder(this, edit.getText().toString());
-                    refreshSettingValues();
-                })
+        final Set<ChineseLayout> enabled = new HashSet<>(current);
+
+        final LinearLayout modeList = new LinearLayout(this);
+        modeList.setOrientation(LinearLayout.VERTICAL);
+        modeList.setPadding(dp(20), dp(8), dp(20), dp(4));
+        final Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            modeList.removeAllViews();
+            for (int i = 0; i < rowOrder.size(); i++) {
+                final int position = i;
+                final ChineseLayout mode = rowOrder.get(i);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                CheckBox check = new CheckBox(this);
+                check.setText(Prefs.inputModeLabel(mode));
+                check.setTextColor(p.text);
+                check.setTextSize(14f);
+                check.setChecked(enabled.contains(mode));
+                check.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    if (isChecked) enabled.add(mode);
+                    else enabled.remove(mode);
+                });
+                row.addView(check, new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                Button up = smallArrowButton("↑");
+                up.setEnabled(position > 0);
+                up.setOnClickListener(v -> {
+                    if (position > 0) {
+                        Collections.swap(rowOrder, position, position - 1);
+                        render[0].run();
+                    }
+                });
+                Button down = smallArrowButton("↓");
+                down.setEnabled(position < rowOrder.size() - 1);
+                down.setOnClickListener(v -> {
+                    if (position < rowOrder.size() - 1) {
+                        Collections.swap(rowOrder, position, position + 1);
+                        render[0].run();
+                    }
+                });
+                row.addView(up, new LinearLayout.LayoutParams(dp(38), dp(34)));
+                LinearLayout.LayoutParams downLp = new LinearLayout.LayoutParams(dp(38), dp(34));
+                downLp.leftMargin = dp(4);
+                row.addView(down, downLp);
+                modeList.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+        };
+        render[0].run();
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("输入模式")
+                .setMessage("勾选要启用的输入模式，用 ↑↓ 调整切换顺序；至少保留一个。")
+                .setView(modeList)
+                .setPositiveButton("保存", null)
                 .setNegativeButton("取消", null)
-                .show();
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    List<ChineseLayout> save = new ArrayList<>();
+                    for (ChineseLayout mode : rowOrder) {
+                        if (enabled.contains(mode)) save.add(mode);
+                    }
+                    if (save.isEmpty()) {
+                        Toast.makeText(this, "至少保留一个输入模式", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    StringBuilder raw = new StringBuilder();
+                    for (ChineseLayout mode : save) {
+                        if (raw.length() > 0) raw.append('\n');
+                        raw.append(mode.name());
+                    }
+                    Prefs.setInputModeOrder(this, raw.toString());
+                    refreshSettingValues();
+                    dialog.dismiss();
+                }));
+        dialog.show();
+    }
+
+    private Button smallArrowButton(String text) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(15f);
+        button.setTextColor(p.buttonText);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setPadding(0, 0, 0, 0);
+        button.setBackground(rounded(p.buttonBg, p.buttonStroke, 8f));
+        return button;
     }
 
     private void editCustomEmails() {
@@ -565,10 +657,10 @@ public final class SettingsActivity extends Activity {
         themeValue.setText(Prefs.themeLabel(this));
         heightValue.setText(Prefs.getHeightPercent(this, false) + "%");
         if (heightSeek != null) heightSeek.setProgress((Prefs.getHeightPercent(this, false)
-                - Prefs.MIN_HEIGHT) / Prefs.HEIGHT_STEP);
+                - Prefs.minHeight(false)) / Prefs.HEIGHT_STEP);
         landscapeHeightValue.setText(Prefs.getHeightPercent(this, true) + "%");
         if (landscapeHeightSeek != null) landscapeHeightSeek.setProgress(
-                (Prefs.getHeightPercent(this, true) - Prefs.MIN_HEIGHT)
+                (Prefs.getHeightPercent(this, true) - Prefs.minHeight(true))
                         / Prefs.HEIGHT_STEP);
         for (int i = 0; i < 4; i++) {
             utilitySlotValues[i].setText(Prefs.getUtilitySlot(this, i).label);
@@ -604,8 +696,77 @@ public final class SettingsActivity extends Activity {
         }
     }
 
-    private void openKeyboardPreview() {
-        startActivity(new Intent(this, KeyboardPreviewActivity.class));
+    private void buildInlineHeightPreview(FrameLayout host) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(rounded(p.panelBg, p.cardStroke, 12f));
+        panel.setPadding(dp(8), dp(6), dp(8), dp(8));
+        panel.setElevation(dp(8));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        heightPreviewLabel = new TextView(this);
+        heightPreviewLabel.setTextColor(p.text);
+        heightPreviewLabel.setTextSize(13f);
+        header.addView(heightPreviewLabel, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button close = new Button(this);
+        close.setText("收起");
+        close.setAllCaps(false);
+        close.setTextSize(12f);
+        close.setTextColor(p.buttonText);
+        close.setMinWidth(0);
+        close.setMinimumWidth(0);
+        close.setPadding(0, 0, 0, 0);
+        close.setBackground(rounded(p.buttonBg, p.buttonStroke, 8f));
+        close.setOnClickListener(v -> panel.setVisibility(View.GONE));
+        header.addView(close, new LinearLayout.LayoutParams(dp(56), dp(32)));
+        panel.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        heightPreviewInline = new ImeView(this, p);
+        heightPreviewInline.setMode(Page.CN_QWERTY, false, ChineseLayout.QWERTY,
+                ShiftStateMachine.OFF, 0);
+        heightPreviewInline.setHeightScale(Prefs.heightScale(this, false));
+        panel.addView(heightPreviewInline, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM);
+        lp.setMargins(dp(10), 0, dp(10), dp(10));
+        host.addView(panel, lp);
+        panel.setVisibility(View.GONE);
+        heightPreviewPanel = panel;
+    }
+
+    private void showInlineHeightPreview(boolean landscape, int percent) {
+        boolean currentLandscape = getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+        if (currentLandscape != landscape) {
+            Toast.makeText(this, landscape
+                    ? "请先把手机旋转到横屏，再调整横屏键盘高度"
+                    : "请先把手机旋转到竖屏，再调整竖屏键盘高度",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (heightPreviewPanel == null || heightPreviewInline == null) return;
+        heightPreviewLandscape = landscape;
+        heightPreviewLabel.setText("键盘高度预览 · " + (landscape ? "横屏" : "竖屏")
+                + " " + percent + "%");
+        heightPreviewInline.setHeightScale(Prefs.heightScaleForPercent(percent, landscape));
+        heightPreviewPanel.setVisibility(View.VISIBLE);
+        heightPreviewPanel.bringToFront();
+    }
+
+    private void updateInlineHeightPreview(boolean landscape, int percent) {
+        if (heightPreviewPanel == null || heightPreviewInline == null
+                || heightPreviewPanel.getVisibility() != View.VISIBLE
+                || heightPreviewLandscape != landscape) return;
+        heightPreviewLabel.setText("键盘高度预览 · " + (landscape ? "横屏" : "竖屏")
+                + " " + percent + "%");
+        heightPreviewInline.setHeightScale(Prefs.heightScaleForPercent(percent, landscape));
     }
 
     private void requestMicPermission() {
@@ -869,12 +1030,12 @@ public final class SettingsActivity extends Activity {
         addBullet(parent, "模型管理：在「语音与翻译模型」里，大、中、小、翻译模型可点标题折叠；简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。");
 
         addSubheading(parent, "五、键盘与设置");
-        addBullet(parent, "上方功能栏：6 个功能键，默认从左到右为 **表情、复制、粘贴、悬浮键盘、撤回、收起键盘**；每个位置都可以设为「无」，可在设置里改。输入拼音、九键、14 键或五笔编码时，这一排隐藏，候选条顶部就是拼音输入行，下方显示读音和候选字；候选条高度 44dp 与功能键相同，没有重复预览行，三行间距/字号略放大；字符联想时最右侧有“返回”可回到功能键；粘贴建议出现时优先显示粘贴并隐藏这一排。");
+        addBullet(parent, "上方功能栏：6 个功能键，默认从左到右为 **表情、复制、粘贴、悬浮键盘、撤回、收起键盘**；每个位置都可以设为「无」，可在设置里改。输入拼音、九键、14 键时这一排隐藏，候选条只显示候选读音和候选字，不再单独显示输入拼音行；首个候选读音及同音候选读音加粗；五笔编码行保留；字符联想时最右侧有“返回”可回到功能键；粘贴建议出现时优先显示粘贴并隐藏这一排。");
         addBullet(parent, "悬浮与表情：悬浮键盘顶部把手可拖动移动窗口，旁边 **−/+** 按钮按整体比例缩小/放大（范围 **60%–100%**，默认 96%，设置会记住）；再点悬浮键恢复贴底。表情按钮打开 6 列大间距 emoji 面板，可上下滚动；底部左边「返回」、右边「删除」。横屏下 26键/英文/九键/14键/五笔的字母行左右分体，左右键组更窄并靠近两侧。");
         addBullet(parent, "底部功能栏：四个功能键可分别设置为切换输入模式、复制、粘贴、剪贴板、手写、26 键、九键、14 键、五笔、表情、悬浮键盘、收起键盘、翻译、设置或「无」；中间滑动区可移动拼音光标或输入框光标。");
-        addBullet(parent, "输入模式：把功能键设为「切换输入模式」后，按设置中的输入模式切换顺序循环，默认中文拼音 → 9键 → 14键 → 五笔 → 手写；可在设置里调整顺序和启用项。中/英键用于切换语言。");
+        addBullet(parent, "输入模式：把功能键设为「切换输入模式」后，按设置中的输入模式切换顺序循环，默认中文拼音 → 9键 → 14键 → 五笔 → 手写；可在设置里勾选启用并用 ↑↓ 调整顺序；中/英键用于切换语言。");
         addBullet(parent, "字母提示与长按：字母上方显示数字/符号提示；长按字母可选择大写、符号或小写。");
-        addBullet(parent, "外观与高度：自动跟随系统或手动选择浅色/深色；竖屏和横屏键盘高度可在 80%–140% 分别调整、互不影响，并可在「键盘高度预览」里切换方向实时查看实际大小。");
+        addBullet(parent, "外观与高度：自动跟随系统或手动选择浅色/深色；竖屏键盘高度 60%–150%（100% 为原 135% 高度），横屏 80%–120%（100% 为原 95% 高度），分别保存、互不影响；拖动当前方向的高度滑块时会在本页底部弹出内嵌键盘并实时变化，不再跳转页面；调到另一方向时会提示先旋转手机。");
     }
 
     private String appVersionName() {

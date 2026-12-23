@@ -87,11 +87,14 @@ public final class EmojiPanelView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         float margin = dp(4f);
         float gap = dp(4f);
-        float actionHeight = dp(34f * heightScale);
+        float actionHeight = dp(30f * heightScale);
+        float actionInset = dp(6f);
         float bottom = h - margin;
         float half = (w - 2 * margin - gap) / 2f;
-        backRect.set(margin, bottom - actionHeight, margin + half, bottom);
-        deleteRect.set(margin + half + gap, bottom - actionHeight, w - margin, bottom);
+        backRect.set(margin + actionInset, bottom - actionHeight,
+                margin + half - actionInset, bottom);
+        deleteRect.set(margin + half + gap + actionInset, bottom - actionHeight,
+                w - margin - actionInset, bottom);
         gridRect.set(margin, margin, w - margin, backRect.top - gap);
         cellWidth = gridRect.width() / COLS;
         cellHeight = gridRect.height() / VISIBLE_ROWS;
@@ -119,7 +122,7 @@ public final class EmojiPanelView extends View {
         }
         int rows = (EMOJIS.length + COLS - 1) / COLS;
         float density = getResources().getDisplayMetrics().scaledDensity;
-        textPaint.setTextSize(24f * density * heightScale);
+        textPaint.setTextSize(21f * density * heightScale);
         textPaint.setColor(palette.text);
         float top = gridRect.top - scrollY;
         for (int i = 0; i < EMOJIS.length; i++) {
@@ -152,7 +155,7 @@ public final class EmojiPanelView extends View {
             fillPaint.setAlpha(255);
         }
         labelPaint.setColor(palette.text);
-        labelPaint.setTextSize(14f * density * heightScale);
+        labelPaint.setTextSize(13f * density * heightScale);
         drawCentered(canvas, "返回", backRect, labelPaint);
         drawCentered(canvas, "删除", deleteRect, labelPaint);
     }

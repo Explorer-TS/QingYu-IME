@@ -1,6 +1,7 @@
 package com.local.qingyuime.ime;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -12,12 +13,21 @@ import android.view.View;
 
 import com.local.qingyuime.UiPalette;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+
 /**
  * Reference-style symbol picker: four categories on the left, a lock button
  * for continuous symbol input and 返回 below it. The 4-column grid scrolls
  * vertically through each category (5 rows are visible at a time).
  */
 public final class SymbolPanelView extends View {
+    private static final String USAGE_PREFS = "qingyu_symbol_usage";
+    private static final String USAGE_PREFIX = "u:";
     private static final String[] CATEGORY_NAMES = {"常用", "中文", "英文", "网络"};
     private static final String[][] SYMBOLS = {
             {"，", "。", "…", "（", "）", "“", "”", "@", "#", "/", ".com", "~", ":", ";", "-", "%", "¥", "'", "、", "！", "？", "‘", "’", "《", "》", "【", "】", "〈", "〉", "「", "」", "『", "』", "《", "》", "—", "……", "·", "～", "$", "&", "*", "+", "=", "_", "|", "\\", "<", ">", "^", "©", "®", "™", "°", "±", "×", "÷", "√", "∞", "≈", "≠", "≤", "≥", "→", "←", "↑", "↓", "•", "○", "●", "◇", "◆", "□", "■", "△", "▲", "☆", "★", "♪", "♫", "☎", "✈", "♀", "♂", "§", "¶", "†", "‡", "‰", "′", "″"},
@@ -37,6 +47,8 @@ public final class SymbolPanelView extends View {
     private final RectF backRect = new RectF();
     private final RectF[] categoryRects = {new RectF(), new RectF(), new RectF(), new RectF()};
     private final Path clipPath = new Path();
+    private final Map<String, Integer> usageCounts = new HashMap<>();
+    private final String[][] orderedSymbols = new String[SYMBOLS.length][];
 
     private InputCallbacks callbacks;
     private UiPalette palette = UiPalette.LIGHT;
@@ -54,6 +66,7 @@ public final class SymbolPanelView extends View {
     private float cellHeight;
     private boolean scrolling;
     private boolean swiping;
+    private SharedPreferences usagePrefs;
 
     public SymbolPanelView(Context context) {
         super(context);
@@ -65,6 +78,9 @@ public final class SymbolPanelView extends View {
         textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         labelPaint.setTextAlign(Paint.Align.CENTER);
         labelPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        usagePrefs = context.getSharedPreferences(USAGE_PREFS, Context.MODE_PRIVATE);
+        loadUsageCounts();
+        rebuildOrderedSymbols();
     }
 
     public void setInputCallbacks(InputCallbacks callbacks) {
@@ -81,6 +97,45 @@ public final class SymbolPanelView extends View {
         this.heightScale = Math.max(0.5f, scale);
         requestLayout();
         invalidate();
+    }
+
+    private void loadUsageCounts() {
+        Map<String, ?> saved = usagePrefs.getAll();
+        for (Map.Entry<String, ?> entry : saved.entrySet()) {
+            String key = entry.getKey();
+            if (key == null || !key.startsWith(USAGE_PREFIX)) continue;
+            Object value = entry.getValue();
+            if (value instanceof Number) {
+                usageCounts.put(key.substring(USAGE_PREFIX.length()),
+                        ((Number) value).intValue());
+            }
+        }
+    }
+
+    private int usageCount(String symbol) {
+        Integer count = usageCounts.get(symbol);
+        return count == null ? 0 : count;
+    }
+
+    /** Deduplicate each category, then stable-sort by usage count (descending). */
+    private void rebuildOrderedSymbols() {
+        for (int c = 0; c < SYMBOLS.length; c++) {
+            LinkedHashSet<String> unique = new LinkedHashSet<>();
+            Collections.addAll(unique, SYMBOLS[c]);
+            List<String> sorted = new ArrayList<>(unique);
+            Collections.sort(sorted, (a, b) -> Integer.compare(
+                    usageCount(b), usageCount(a)));
+            orderedSymbols[c] = sorted.toArray(new String[0]);
+        }
+    }
+
+    private void recordSymbolUsage(String symbol) {
+        if (symbol == null || symbol.isEmpty()) return;
+        int count = usageCount(symbol) + 1;
+        if (count > 100000) count = 100000;
+        usageCounts.put(symbol, count);
+        usagePrefs.edit().putInt(USAGE_PREFIX + symbol, count).apply();
+        rebuildOrderedSymbols();
     }
 
     private float dp(float v) {
@@ -123,7 +178,7 @@ public final class SymbolPanelView extends View {
     }
 
     private void updateMaxScroll() {
-        int rows = (SYMBOLS[category].length + 3) / 4;
+        int rows = (orderedSymbols[category].length + 3) / 4;
         float contentHeight = rows * cellHeight;
         maxScroll = Math.max(0f, contentHeight - gridRect.height());
         if (scrollY > maxScroll) scrollY = maxScroll;
@@ -178,7 +233,7 @@ public final class SymbolPanelView extends View {
             float x = gridRect.left + col * cellWidth;
             canvas.drawLine(x, gridRect.top, x, gridRect.bottom, strokePaint);
         }
-        String[] symbols = SYMBOLS[category];
+        String[] symbols = orderedSymbols[category];
         int rows = (symbols.length + 3) / 4;
         float top = gridRect.top - scrollY;
         for (int row = 0; row <= rows; row++) {
@@ -218,7 +273,7 @@ public final class SymbolPanelView extends View {
     }
 
     private int symbolAt(float x, float y) {
-        String[] symbols = SYMBOLS[category];
+        String[] symbols = orderedSymbols[category];
         float localY = y - gridRect.top + scrollY;
         int row = (int) Math.floor(localY / cellHeight);
         int col = (int) Math.floor((x - gridRect.left) / cellWidth);
@@ -309,10 +364,14 @@ public final class SymbolPanelView extends View {
                     boolean wasSwiping = swiping;
                     clearPressed();
                     if (!wasScrolling && !wasSwiping && index >= 0) {
-                        String[] symbols = SYMBOLS[category];
-                        if (index < symbols.length && callbacks != null) {
-                            callbacks.onInsertText(symbols[index]);
-                            callbacks.onBack();
+                        String[] symbols = orderedSymbols[category];
+                        if (index < symbols.length) {
+                            String symbol = symbols[index];
+                            recordSymbolUsage(symbol);
+                            if (callbacks != null) {
+                                callbacks.onInsertText(symbol);
+                                callbacks.onBack();
+                            }
                         }
                     }
                     return true;

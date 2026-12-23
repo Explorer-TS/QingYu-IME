@@ -15,6 +15,7 @@ public final class Prefs {
     public static final String FILE = "qingyu_prefs";
     public static final String KEY_THEME = "theme_mode";
     public static final String KEY_HEIGHT = "height_percent";
+    private static final String KEY_HEIGHT_SCALE_MIGRATED = "height_scale_135_migrated";
     public static final String KEY_FLOATING_SCALE = "floating_scale_percent";
     public static final int DEFAULT_FLOATING_SCALE = 96;
     public static final int MIN_FLOATING_SCALE = 60;
@@ -41,6 +42,7 @@ public final class Prefs {
     public static final String KEY_CUSTOM_EMAILS = "custom_emails";
     public static final String KEY_CUSTOM_WORDS = "custom_words";
     public static final String KEY_INPUT_MODE_ORDER = "input_mode_order";
+    private static final String KEY_INPUT_MODE_WUBI_MIGRATED = "input_mode_wubi_migrated";
     public static final String KEY_VOICE_TIER = "voice_model_tier";
 
     public static final String[] VOICE_LANGUAGES = {
@@ -69,10 +71,16 @@ public final class Prefs {
     public static final int THEME_LIGHT = 1;
     public static final int THEME_DARK = 2;
 
-    public static final int MIN_HEIGHT = 80;
-    public static final int MAX_HEIGHT = 140;
+    public static final int MIN_HEIGHT = 60;
+    public static final int MAX_HEIGHT = 150;
+    public static final int MIN_LANDSCAPE_HEIGHT = 80;
+    public static final int MAX_LANDSCAPE_HEIGHT = 120;
     public static final int HEIGHT_STEP = 5;
     public static final int DEFAULT_HEIGHT = 100;
+    public static final int DEFAULT_LANDSCAPE_HEIGHT = 100;
+    /** New 100% equals the previous 135% portrait / 95% landscape height. */
+    public static final float PORTRAIT_HEIGHT_BASE = 1.35f;
+    public static final float LANDSCAPE_HEIGHT_BASE = 0.95f;
 
     private Prefs() {
     }
@@ -84,7 +92,8 @@ public final class Prefs {
     /** Ordered, de-duplicated modes used by the cycle-switch action. */
     public static List<ChineseLayout> getInputModeOrder(Context context) {
         List<ChineseLayout> out = new ArrayList<>();
-        String raw = shared(context).getString(KEY_INPUT_MODE_ORDER, "");
+        android.content.SharedPreferences sp = shared(context);
+        String raw = sp.getString(KEY_INPUT_MODE_ORDER, "");
         if (raw != null && !raw.isEmpty()) {
             for (String part : raw.split(",")) {
                 ChineseLayout mode = parseInputMode(part.trim());
@@ -93,6 +102,24 @@ public final class Prefs {
         }
         if (out.isEmpty()) {
             for (ChineseLayout mode : DEFAULT_INPUT_MODE_ORDER) out.add(mode);
+        } else if (out.size() == 4
+                && out.contains(ChineseLayout.QWERTY)
+                && out.contains(ChineseLayout.T9)
+                && out.contains(ChineseLayout.FOURTEEN)
+                && out.contains(ChineseLayout.HANDWRITING)
+                && !out.contains(ChineseLayout.WUBI)) {
+            // Older builds could persist the pre-Wubi default order; restore
+            // Wubi so the default switch cycle reaches all five input modes.
+            out.add(out.indexOf(ChineseLayout.HANDWRITING), ChineseLayout.WUBI);
+        }
+        if (!sp.getBoolean(KEY_INPUT_MODE_WUBI_MIGRATED, false)) {
+            // One-time repair for older settings that may have lost Wubi.
+            if (!out.contains(ChineseLayout.WUBI)) {
+                int hand = out.indexOf(ChineseLayout.HANDWRITING);
+                if (hand >= 0) out.add(hand, ChineseLayout.WUBI);
+                else out.add(ChineseLayout.WUBI);
+            }
+            sp.edit().putBoolean(KEY_INPUT_MODE_WUBI_MIGRATED, true).apply();
         }
         return out;
     }
@@ -231,11 +258,56 @@ public final class Prefs {
         return getHeightPercent(context, false);
     }
 
+    private static void ensureHeightScaleMigrated(Context context) {
+        SharedPreferences sp = shared(context);
+        if (sp.getBoolean(KEY_HEIGHT_SCALE_MIGRATED, false)) return;
+        boolean hasPortrait = sp.contains(KEY_HEIGHT);
+        boolean hasLandscape = sp.contains(KEY_LANDSCAPE_HEIGHT);
+        int oldPortrait = sp.getInt(KEY_HEIGHT, DEFAULT_HEIGHT);
+        int oldLandscape = sp.getInt(KEY_LANDSCAPE_HEIGHT, DEFAULT_LANDSCAPE_HEIGHT);
+        int newPortrait = hasPortrait
+                ? Math.round(oldPortrait / PORTRAIT_HEIGHT_BASE) : DEFAULT_HEIGHT;
+        int newLandscape = hasLandscape
+                ? Math.round(oldLandscape / LANDSCAPE_HEIGHT_BASE) : DEFAULT_LANDSCAPE_HEIGHT;
+        newPortrait = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, newPortrait));
+        newLandscape = Math.max(MIN_LANDSCAPE_HEIGHT,
+                Math.min(MAX_LANDSCAPE_HEIGHT, newLandscape));
+        sp.edit()
+                .putInt(KEY_HEIGHT, newPortrait)
+                .putInt(KEY_LANDSCAPE_HEIGHT, newLandscape)
+                .putBoolean(KEY_HEIGHT_SCALE_MIGRATED, true)
+                .apply();
+    }
+
+    public static int minHeight(boolean landscape) {
+        return landscape ? MIN_LANDSCAPE_HEIGHT : MIN_HEIGHT;
+    }
+
+    public static int maxHeight(boolean landscape) {
+        return landscape ? MAX_LANDSCAPE_HEIGHT : MAX_HEIGHT;
+    }
+
+    public static float heightScaleForPercent(int percent, boolean landscape) {
+        int min = minHeight(landscape);
+        int max = maxHeight(landscape);
+        if (percent < min) percent = min;
+        if (percent > max) percent = max;
+        return percent / 100f * (landscape ? LANDSCAPE_HEIGHT_BASE : PORTRAIT_HEIGHT_BASE);
+    }
+
+    public static float heightScale(Context context, boolean landscape) {
+        return heightScaleForPercent(getHeightPercent(context, landscape), landscape);
+    }
+
     public static int getHeightPercent(Context context, boolean landscape) {
+        ensureHeightScaleMigrated(context);
         String key = landscape ? KEY_LANDSCAPE_HEIGHT : KEY_HEIGHT;
-        int value = shared(context).getInt(key, DEFAULT_HEIGHT);
-        if (value < MIN_HEIGHT) value = MIN_HEIGHT;
-        if (value > MAX_HEIGHT) value = MAX_HEIGHT;
+        int fallback = landscape ? DEFAULT_LANDSCAPE_HEIGHT : DEFAULT_HEIGHT;
+        int value = shared(context).getInt(key, fallback);
+        int min = minHeight(landscape);
+        int max = maxHeight(landscape);
+        if (value < min) value = min;
+        if (value > max) value = max;
         return value;
     }
 
@@ -244,8 +316,11 @@ public final class Prefs {
     }
 
     public static void setHeightPercent(Context context, int percent, boolean landscape) {
-        if (percent < MIN_HEIGHT) percent = MIN_HEIGHT;
-        if (percent > MAX_HEIGHT) percent = MAX_HEIGHT;
+        ensureHeightScaleMigrated(context);
+        int min = minHeight(landscape);
+        int max = maxHeight(landscape);
+        if (percent < min) percent = min;
+        if (percent > max) percent = max;
         shared(context).edit()
                 .putInt(landscape ? KEY_LANDSCAPE_HEIGHT : KEY_HEIGHT, percent)
                 .apply();

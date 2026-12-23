@@ -36,7 +36,12 @@ public final class HandwritingView extends View {
     // thins out.
     private static final long AUTO_CLEAR_MS = 200L;
     private static final long AUTO_CLEAR_FADE_MS = 800L;
-    private static final String[] CONTROL_LABELS = {"清空", "空格", "删除", "换行"};
+    private static final String[] PUNCT_LABELS = {"，", "。", "？", "！"};
+    private static final String[] BOTTOM_LABELS = {"符号", "123", "空格", "中/英", "换行"};
+    private static final int CONTROL_DELETE = 0;
+    private static final int CONTROL_PUNCT_START = 1;
+    private static final int CONTROL_BOTTOM_START = CONTROL_PUNCT_START + PUNCT_LABELS.length;
+    private static final int CONTROL_SPACE = CONTROL_BOTTOM_START + 2;
 
     private final List<Path> strokes = new ArrayList<>();
     private final Paint displayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -44,10 +49,16 @@ public final class HandwritingView extends View {
     private final Paint padPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint buttonPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint buttonTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint micPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final RectF padRect = new RectF();
-    private final RectF controlRect = new RectF();
-    private final RectF[] buttonRects = {new RectF(), new RectF(), new RectF(), new RectF()};
+    private final RectF deleteRect = new RectF();
+    private final RectF[] punctRects = {
+            new RectF(), new RectF(), new RectF(), new RectF()
+    };
+    private final RectF[] bottomRects = {
+            new RectF(), new RectF(), new RectF(), new RectF(), new RectF()
+    };
     private final Path current = new Path();
 
     private InputCallbacks callbacks;
@@ -56,6 +67,9 @@ public final class HandwritingView extends View {
     private float lastY;
     private int controlDown = -1;
     private int controlPressed = -1;
+    private boolean voiceActive;
+    private boolean deleteSwipeCleared;
+    private float deleteDownY;
     private UiPalette palette = UiPalette.DARK;
     private float heightScale = 1f;
     private float inkAlpha = 1f;
@@ -64,6 +78,17 @@ public final class HandwritingView extends View {
         @Override
         public void run() {
             startInkFade();
+        }
+    };
+    private final Runnable spaceLongPressRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (controlDown != CONTROL_SPACE || callbacks == null) return;
+            voiceActive = true;
+            controlPressed = -1;
+            invalidate();
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            callbacks.onVoiceStart();
         }
     };
 
@@ -82,6 +107,9 @@ public final class HandwritingView extends View {
 
         buttonTextPaint.setTextAlign(Paint.Align.CENTER);
         buttonTextPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        micPaint.setStyle(Paint.Style.STROKE);
+        micPaint.setStrokeCap(Paint.Cap.ROUND);
+        micPaint.setStrokeJoin(Paint.Join.ROUND);
         setPalette(palette);
     }
 
@@ -92,6 +120,7 @@ public final class HandwritingView extends View {
         padPaint.setColor(palette.padBg);
         buttonPaint.setColor(palette.functionKeyBg);
         buttonTextPaint.setColor(palette.text);
+        micPaint.setColor(palette.hintText);
         invalidate();
     }
 
@@ -162,6 +191,7 @@ public final class HandwritingView extends View {
     @Override
     protected void onDetachedFromWindow() {
         cancelAutoClear();
+        handler.removeCallbacks(spaceLongPressRunnable);
         cancelInkFade();
         inkAlpha = 1f;
         super.onDetachedFromWindow();
@@ -178,21 +208,39 @@ public final class HandwritingView extends View {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         float margin = dp(6f);
-        float controlHeight = dp(40f * heightScale);
-        controlRect.set(margin, h - margin - controlHeight, w - margin, h - margin);
-        padRect.set(margin, margin, w - margin, controlRect.top - dp(6f));
+        float gap = dp(4f);
+        float bottomHeight = Math.max(dp(38f * heightScale), h * 0.20f);
+        float bottomTop = h - margin - bottomHeight;
+        float rightWidth = Math.max(dp(56f), w * 0.18f);
+        float rightTop = margin;
+        float rightBottom = bottomTop - gap;
+
+        padRect.set(margin, margin, w - margin - rightWidth - gap, bottomTop - gap);
+        deleteRect.set(padRect.right + gap, rightTop, w - margin,
+                rightTop + Math.max(dp(28f * heightScale),
+                        (rightBottom - rightTop) * 0.20f));
+        float punctTop = deleteRect.bottom + gap;
+        float punctHeight = Math.max(dp(14f * heightScale),
+                (rightBottom - punctTop) / PUNCT_LABELS.length);
+        for (int i = 0; i < PUNCT_LABELS.length; i++) {
+            punctRects[i].set(padRect.right + gap, punctTop + i * punctHeight,
+                    w - margin, punctTop + (i + 1) * punctHeight - gap * 0.5f);
+        }
+
+        float[] weights = {0.14f, 0.11f, 0.38f, 0.17f, 0.20f};
+        float available = w - 2 * margin - gap * (BOTTOM_LABELS.length - 1);
+        float x = margin;
+        for (int i = 0; i < BOTTOM_LABELS.length; i++) {
+            float bw = available * weights[i];
+            bottomRects[i].set(x, bottomTop, x + bw, h - margin);
+            x += bw + gap;
+        }
 
         Paint.Cap cap = displayPaint.getStrokeCap();
         displayPaint.setStrokeWidth(Math.max(dp(2f), padRect.width() * DISPLAY_STROKE_RATIO));
         displayPaint.setStrokeCap(cap);
         renderPaint.setStrokeWidth(Math.max(dp(2f), padRect.width() * RENDER_STROKE_RATIO));
 
-        float gap = dp(4f);
-        float bw = (controlRect.width() - gap * 3) / 4f;
-        for (int i = 0; i < 4; i++) {
-            buttonRects[i].set(controlRect.left + i * (bw + gap), controlRect.top,
-                    controlRect.left + i * (bw + gap) + bw, controlRect.bottom);
-        }
     }
 
     @Override
@@ -216,17 +264,51 @@ public final class HandwritingView extends View {
         displayPaint.setAlpha(oldAlpha);
         canvas.restore();
 
-        buttonTextPaint.setTextSize(12f * getResources().getDisplayMetrics().scaledDensity
-                * heightScale);
-        for (int i = 0; i < 4; i++) {
-            buttonPaint.setColor(i == controlPressed
-                    ? palette.pressedKeyBg : palette.functionKeyBg);
-            canvas.drawRoundRect(buttonRects[i], dp(8f), dp(8f), buttonPaint);
-            Paint.FontMetrics fm = buttonTextPaint.getFontMetrics();
-            canvas.drawText(CONTROL_LABELS[i], buttonRects[i].centerX(),
-                    buttonRects[i].centerY() - (fm.ascent + fm.descent) / 2f,
-                    buttonTextPaint);
+        drawKey(canvas, deleteRect, "⌫", CONTROL_DELETE, 20f);
+        for (int i = 0; i < punctRects.length; i++) {
+            drawKey(canvas, punctRects[i], PUNCT_LABELS[i],
+                    CONTROL_PUNCT_START + i, 16f);
         }
+        for (int i = 0; i < bottomRects.length; i++) {
+            drawKey(canvas, bottomRects[i], BOTTOM_LABELS[i],
+                    CONTROL_BOTTOM_START + i, 13f);
+        }
+    }
+
+    private void drawKey(Canvas canvas, RectF rect, String label, int id, float sizeSp) {
+        if (rect.width() <= 0 || rect.height() <= 0) return;
+        buttonPaint.setColor(id == controlPressed ? palette.pressedKeyBg
+                : id == CONTROL_SPACE ? palette.keyBg : palette.functionKeyBg);
+        canvas.drawRoundRect(rect, dp(8f), dp(8f), buttonPaint);
+        if (id == CONTROL_SPACE) drawMic(canvas, rect);
+        buttonTextPaint.setColor(palette.text);
+        buttonTextPaint.setTextSize(sizeSp
+                * getResources().getDisplayMetrics().scaledDensity * heightScale);
+        Paint.FontMetrics fm = buttonTextPaint.getFontMetrics();
+        canvas.drawText(label, rect.centerX(),
+                rect.centerY() - (fm.ascent + fm.descent) / 2f, buttonTextPaint);
+    }
+
+    /** Same microphone watermark used by the 26-key spacebar. */
+    private void drawMic(Canvas canvas, RectF rect) {
+        float density = getResources().getDisplayMetrics().density;
+        float s = Math.min(dp(20f * heightScale), rect.height() * 0.36f);
+        float cx = rect.centerX();
+        float cy = rect.centerY();
+        micPaint.setStyle(Paint.Style.STROKE);
+        micPaint.setColor(palette.hintText);
+        micPaint.setAlpha(125);
+        micPaint.setStrokeWidth(Math.max(1.2f * density, 1.6f * density * heightScale));
+        RectF capsule = new RectF(cx - s * 0.22f, cy - s * 0.50f,
+                cx + s * 0.22f, cy + s * 0.10f);
+        canvas.drawRoundRect(capsule, s * 0.22f, s * 0.22f, micPaint);
+        RectF cradle = new RectF(cx - s * 0.42f, cy - s * 0.14f,
+                cx + s * 0.42f, cy + s * 0.30f);
+        canvas.drawArc(cradle, 0f, 180f, false, micPaint);
+        canvas.drawLine(cx, cy + s * 0.30f, cx, cy + s * 0.44f, micPaint);
+        canvas.drawLine(cx - s * 0.26f, cy + s * 0.44f,
+                cx + s * 0.26f, cy + s * 0.44f, micPaint);
+        micPaint.setAlpha(255);
     }
 
     @Override
@@ -236,6 +318,7 @@ public final class HandwritingView extends View {
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
                 cancelAutoClear();
+                handler.removeCallbacks(spaceLongPressRunnable);
                 int button = findControl(x, y);
                 if (inkFade != null) {
                     // A new touch cancels the fade so another stroke can
@@ -247,6 +330,11 @@ public final class HandwritingView extends View {
                 if (button >= 0) {
                     controlDown = button;
                     controlPressed = button;
+                    deleteSwipeCleared = false;
+                    if (button == CONTROL_DELETE) deleteDownY = y;
+                    if (button == CONTROL_SPACE) {
+                        handler.postDelayed(spaceLongPressRunnable, 420);
+                    }
                     invalidate();
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                     return true;
@@ -263,6 +351,30 @@ public final class HandwritingView extends View {
             }
             case MotionEvent.ACTION_MOVE: {
                 if (controlDown >= 0) {
+                    if (controlDown == CONTROL_SPACE) {
+                        if (voiceActive) {
+                            if (callbacks != null) callbacks.onVoiceMove(x, y);
+                            return true;
+                        }
+                        controlPressed = CONTROL_SPACE;
+                        invalidate();
+                        return true;
+                    }
+                    if (controlDown == CONTROL_DELETE && !deleteSwipeCleared
+                            && y < deleteDownY - dp(24f)) {
+                        deleteSwipeCleared = true;
+                        controlPressed = -1;
+                        invalidate();
+                        if (!strokes.isEmpty()) {
+                            strokes.clear();
+                            activePath = null;
+                            invalidate();
+                            if (callbacks != null) callbacks.onHandwritingEmpty();
+                        }
+                        if (callbacks != null) callbacks.onDeleteAllBeforeCursor();
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        return true;
+                    }
                     if (findControl(x, y) != controlDown) controlPressed = -1;
                     else controlPressed = controlDown;
                     invalidate();
@@ -282,9 +394,33 @@ public final class HandwritingView extends View {
             }
             case MotionEvent.ACTION_UP: {
                 if (controlDown >= 0) {
+                    if (controlDown == CONTROL_SPACE) {
+                        handler.removeCallbacks(spaceLongPressRunnable);
+                        boolean wasVoice = voiceActive;
+                        voiceActive = false;
+                        controlDown = -1;
+                        controlPressed = -1;
+                        invalidate();
+                        if (wasVoice) {
+                            if (callbacks != null) callbacks.onVoiceEnd(x, y);
+                        } else if (findControl(x, y) == CONTROL_SPACE) {
+                            handleControl(CONTROL_SPACE);
+                        }
+                        if (strokes.isEmpty()) cancelAutoClear();
+                        else scheduleAutoClear();
+                        return true;
+                    }
+                    if (controlDown == CONTROL_DELETE && deleteSwipeCleared) {
+                        controlDown = -1;
+                        controlPressed = -1;
+                        deleteSwipeCleared = false;
+                        invalidate();
+                        return true;
+                    }
                     int button = controlDown;
                     controlDown = -1;
                     controlPressed = -1;
+                    deleteSwipeCleared = false;
                     invalidate();
                     if (findControl(x, y) == button) handleControl(button);
                     if (strokes.isEmpty()) cancelAutoClear();
@@ -301,8 +437,12 @@ public final class HandwritingView extends View {
                 return true;
             }
             case MotionEvent.ACTION_CANCEL: {
+                handler.removeCallbacks(spaceLongPressRunnable);
+                if (voiceActive && callbacks != null) callbacks.onVoiceCancel();
+                voiceActive = false;
                 controlDown = -1;
                 controlPressed = -1;
+                deleteSwipeCleared = false;
                 activePath = null;
                 invalidate();
                 scheduleAutoClear();
@@ -314,40 +454,54 @@ public final class HandwritingView extends View {
     }
 
     private int findControl(float x, float y) {
-        for (int i = 0; i < 4; i++) {
-            if (buttonRects[i].contains(x, y)) return i;
+        if (deleteRect.contains(x, y)) return CONTROL_DELETE;
+        for (int i = 0; i < punctRects.length; i++) {
+            if (punctRects[i].contains(x, y)) return CONTROL_PUNCT_START + i;
+        }
+        for (int i = 0; i < bottomRects.length; i++) {
+            if (bottomRects[i].contains(x, y)) return CONTROL_BOTTOM_START + i;
         }
         return -1;
     }
 
     private void handleControl(int i) {
         if (callbacks == null) return;
-        switch (i) {
-            case 0: // clear
-                strokes.clear();
+        if (i == CONTROL_DELETE) {
+            if (!strokes.isEmpty()) {
+                strokes.remove(strokes.size() - 1);
                 activePath = null;
                 invalidate();
-                callbacks.onHandwritingEmpty();
-                break;
-            case 1: // space / choose top candidate
-                callbacks.onHandwritingSpace();
-                break;
-            case 2: // undo last stroke, or delete host text when empty
-                if (!strokes.isEmpty()) {
-                    strokes.remove(strokes.size() - 1);
-                    activePath = null;
-                    invalidate();
-                    if (strokes.isEmpty()) callbacks.onHandwritingEmpty();
-                    else emitInk();
-                } else {
-                    callbacks.onHandwritingDeleteText();
-                }
-                break;
-            case 3: // enter
-                callbacks.onHandwritingEnter();
-                break;
-            default:
-                break;
+                if (strokes.isEmpty()) callbacks.onHandwritingEmpty();
+                else emitInk();
+            } else {
+                callbacks.onHandwritingDeleteText();
+            }
+            return;
+        }
+        if (i >= CONTROL_PUNCT_START && i < CONTROL_BOTTOM_START) {
+            callbacks.onPunctuation(PUNCT_LABELS[i - CONTROL_PUNCT_START]);
+            return;
+        }
+        if (i >= CONTROL_BOTTOM_START) {
+            switch (i - CONTROL_BOTTOM_START) {
+                case 0:
+                    callbacks.onOpenSymbols();
+                    break;
+                case 1:
+                    callbacks.onOpenNumbers();
+                    break;
+                case 2:
+                    callbacks.onHandwritingSpace();
+                    break;
+                case 3:
+                    callbacks.onToggleLanguage();
+                    break;
+                case 4:
+                    callbacks.onHandwritingEnter();
+                    break;
+                default:
+                    break;
+            }
         }
     }
 

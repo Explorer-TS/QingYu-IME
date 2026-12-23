@@ -134,8 +134,10 @@ public final class KeyboardPreviewActivity extends Activity {
         top.addView(valueRow);
 
         final SeekBar seek = new SeekBar(this);
-        seek.setMax((Prefs.MAX_HEIGHT - Prefs.MIN_HEIGHT) / Prefs.HEIGHT_STEP);
-        seek.setProgress((Prefs.getHeightPercent(this, previewLandscape) - Prefs.MIN_HEIGHT)
+        seek.setMax((Prefs.maxHeight(previewLandscape) - Prefs.minHeight(previewLandscape))
+                / Prefs.HEIGHT_STEP);
+        seek.setProgress((Prefs.getHeightPercent(this, previewLandscape)
+                - Prefs.minHeight(previewLandscape))
                 / Prefs.HEIGHT_STEP);
         seek.setProgressTintList(ColorStateList.valueOf(p.accent));
         seek.setThumbTintList(ColorStateList.valueOf(p.accent));
@@ -165,10 +167,14 @@ public final class KeyboardPreviewActivity extends Activity {
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                int percent = Prefs.MIN_HEIGHT + progress * Prefs.HEIGHT_STEP;
+                int percent = Prefs.minHeight(previewLandscape)
+                        + progress * Prefs.HEIGHT_STEP;
                 percentView.setText(percent + "%");
                 Prefs.setHeightPercent(KeyboardPreviewActivity.this, percent, previewLandscape);
-                if (preview != null) preview.setHeightScale(percent / 100f);
+                if (preview != null) {
+                    preview.setHeightScale(
+                            Prefs.heightScaleForPercent(percent, previewLandscape));
+                }
             }
 
             @Override
@@ -182,7 +188,7 @@ public final class KeyboardPreviewActivity extends Activity {
 
         final int initial = Prefs.getHeightPercent(this, previewLandscape);
         percentView.setText(initial + "%");
-        preview.setHeightScale(initial / 100f);
+        preview.setHeightScale(Prefs.heightScaleForPercent(initial, previewLandscape));
         setContentView(root);
     }
 

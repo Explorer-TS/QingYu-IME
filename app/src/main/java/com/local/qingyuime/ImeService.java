@@ -1144,7 +1144,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 if (!predictions.isEmpty()) {
                     nextCharCandidates = predictions;
                     currentCandidates = predictions;
-                    view.setCandidates(predictions, " ", null, true);
+                    view.setCandidates(predictions, "", null, true);
                 } else {
                     view.setCandidates(Collections.emptyList(), "", hint);
                 }
@@ -1156,14 +1156,29 @@ public final class ImeService extends InputMethodService implements InputCallbac
             boolean shown = false;
             if (englishReady && englishEngine != null && word.length() >= 2) {
                 List<String> suggestions = englishEngine.suggest(word, 6);
-                if (!suggestions.isEmpty()) {
-                    suggestions = applyLearnedRankingStrings(suggestions, "en",
-                            word.toLowerCase(Locale.ROOT));
-                    List<Candidate> corrected = new ArrayList<>();
-                    for (String suggestion : suggestions) {
-                        corrected.add(new Candidate(adaptEnglishCase(word, suggestion),
-                                word.length(), true, englishEngine.meaning(suggestion)));
-                    }
+                suggestions = applyLearnedRankingStrings(suggestions, "en",
+                        word.toLowerCase(Locale.ROOT));
+                String lowerWord = word.toLowerCase(Locale.ROOT);
+                boolean hasExact = false;
+                boolean hasPrefix = false;
+                for (String suggestion : suggestions) {
+                    String lower = suggestion.toLowerCase(Locale.ROOT);
+                    if (lower.equals(lowerWord)) hasExact = true;
+                    if (lower.startsWith(lowerWord)) hasPrefix = true;
+                }
+                List<Candidate> corrected = new ArrayList<>();
+                // Keep the current word visible even when it is already a
+                // complete dictionary word and no completion starts with it.
+                if (!hasExact && (suggestions.isEmpty() || !hasPrefix
+                        || englishEngine.containsWord(word))) {
+                    corrected.add(new Candidate(adaptEnglishCase(word, word),
+                            word.length(), false, englishEngine.meaning(word)));
+                }
+                for (String suggestion : suggestions) {
+                    corrected.add(new Candidate(adaptEnglishCase(word, suggestion),
+                            word.length(), true, englishEngine.meaning(suggestion)));
+                }
+                if (!corrected.isEmpty()) {
                     currentCandidates = corrected;
                     englishSuggestionWord = word;
                     view.setCandidates(corrected, word, null);
@@ -1224,7 +1239,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
         List<String> ranked = EmailSuffixes.ranked(emailSuffixCounts, customEmailSuffixes);
         List<Candidate> out = new ArrayList<>(ranked.size());
         for (String suffix : ranked) {
-            out.add(new Candidate(suffix, 0, false, EmailSuffixes.labelFor(suffix)));
+            // The candidate itself is the suffix; no extra mailbox description.
+            out.add(new Candidate(suffix, 0, false, ""));
         }
         return out;
     }
@@ -1477,12 +1493,13 @@ public final class ImeService extends InputMethodService implements InputCallbac
     // input connection helpers
     // ------------------------------------------------------------------
 
-    private void commitDirect(CharSequence text) {
-        if (text == null || text.length() == 0) return;
+    private boolean commitDirect(CharSequence text) {
+        if (text == null || text.length() == 0) return false;
         clearUndoHistory();
         InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
+        if (ic == null) return false;
         ic.commitText(text, 1);
+        return true;
     }
 
     private void showCompositionOnHost() {
@@ -1877,6 +1894,15 @@ public final class ImeService extends InputMethodService implements InputCallbac
         ic.commitText(" ", 1);
         UndoAction action = new UndoAction(true);
         action.text.append(' ');
+        undoStack.add(action);
+        trimUndoStack();
+    }
+
+    /** One paste is one undo unit, however many characters it inserted. */
+    private void recordInsertedText(CharSequence text) {
+        if (text == null || text.length() == 0) return;
+        UndoAction action = new UndoAction(true);
+        action.text.append(text);
         undoStack.add(action);
         trimUndoStack();
     }
@@ -2619,7 +2645,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
             lastOwnCopy = text;
             lastOwnCopyAt = SystemClock.elapsedRealtime();
             offerClipboardSuggestionFromIme();
-            toast(hasSelection ? "已复制选中文字" : "未选中文字，已复制输入框内容");
+            toast(hasSelection ? "已复制选中文字" : "已复制全部内容");
         } catch (Throwable t) {
             Log.w(TAG, "clipboard write failed", t);
             toast("复制失败");
@@ -2645,7 +2671,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
             return;
         }
         finalizeCompositionForModeSwitch();
-        commitDirect(text);
+        if (commitDirect(text)) recordInsertedText(text);
         rememberClip(text);
         if (view != null) view.setClipboardSuggestion("");
         updateCandidatesUi();
@@ -2667,7 +2693,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     }
 
     private float effectiveHeightScale(boolean landscape) {
-        float base = Prefs.getHeightPercent(this, landscape) / 100f;
+        float base = Prefs.heightScale(this, landscape);
         return floating ? base * floatingScale : base;
     }
 
@@ -2689,9 +2715,15 @@ public final class ImeService extends InputMethodService implements InputCallbac
     @Override
     public void onFloatingResize(int deltaPercent) {
         if (!floating) return;
+        onFloatingResizeTo(Prefs.getFloatingScalePercent(this) + deltaPercent);
+    }
+
+    @Override
+    public void onFloatingResizeTo(int percent) {
+        if (!floating) return;
         int current = Prefs.getFloatingScalePercent(this);
         int next = Math.max(Prefs.MIN_FLOATING_SCALE,
-                Math.min(Prefs.MAX_FLOATING_SCALE, current + deltaPercent));
+                Math.min(Prefs.MAX_FLOATING_SCALE, percent));
         if (next == current) return;
         Prefs.setFloatingScalePercent(this, next);
         floatingScale = next / 100f;
@@ -2765,7 +2797,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
         clearVoicePeriodPending();
         clipboardSuggestionPending = false;
         if (text == null) return;
-        commitDirect(text);
+        if (commitDirect(text)) recordInsertedText(text);
         if (view != null) view.setClipboardSuggestion("");
         panelPage = null;
         refreshAll();

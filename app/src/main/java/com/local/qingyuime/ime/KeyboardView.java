@@ -119,6 +119,7 @@ public final class KeyboardView extends View {
     private boolean backspaceClearTriggered;
     private boolean hideGestureTriggered;
     private boolean popupOpen;
+    private int popupCount = 3;
     private int popupIndex = 1;
     private final String[] popupValues = new String[3];
     private final String[] popupCaptions = {"大写", "符号", "小写"};
@@ -144,6 +145,11 @@ public final class KeyboardView extends View {
             if (k.action == KeyAction.LETTER && k.hint != null && !k.hint.isEmpty()) {
                 longPressFired = true;
                 openLetterPopup(k);
+                return;
+            }
+            if (k.action == KeyAction.PUNCTUATION && k.hint != null && !k.hint.isEmpty()) {
+                longPressFired = true;
+                openPunctuationPopup(k);
                 return;
             }
             if (k.repeatable) {
@@ -298,7 +304,7 @@ public final class KeyboardView extends View {
                 false, false, 12f, 8f));
         r4.add(new Key(periodLabel, null, null, periodLabel, 1.0f, KeyAction.PUNCTUATION,
                 false, false, 21f, 8f));
-        r4.add(new Key(english ? "EN" : "中", null, null, null, 1.25f,
+        r4.add(new Key("中/英", null, null, null, 1.25f,
                 KeyAction.TOGGLE_LANGUAGE, false, true, 13f, 8f));
         r4.add(new Key(enterLabel, null, null, null, 1.25f, KeyAction.ENTER,
                 false, true, enterLabel.length() > 1 ? 12f : 21f, 8f));
@@ -433,11 +439,11 @@ public final class KeyboardView extends View {
                 true, true, 21f, 8f));
         rows.add(r3);
 
-        // Reference bottom row: 符号 中/英 ， 空格 。 123 换行.
+        // Reference bottom row: 符号 123 ， 空格 。 中/英 换行.
         Row r4 = new Row();
         r4.add(new Key("符号", null, null, null, 1.05f, KeyAction.OPEN_SYMBOL,
                 false, true, 12f, 8f));
-        r4.add(new Key("中/英", null, null, null, 1.0f, KeyAction.TOGGLE_LANGUAGE,
+        r4.add(new Key("123", null, null, null, 1.0f, KeyAction.OPEN_NUMBER,
                 false, true, 12f, 8f));
         r4.add(new Key("，", null, "!", "，", 0.8f, KeyAction.PUNCTUATION,
                 false, false, 21f, 8f));
@@ -445,7 +451,7 @@ public final class KeyboardView extends View {
                 false, false, 12f, 8f));
         r4.add(new Key("。", null, "?", "。", 0.8f, KeyAction.PUNCTUATION,
                 false, false, 21f, 8f));
-        r4.add(new Key("123", null, null, null, 1.0f, KeyAction.OPEN_NUMBER,
+        r4.add(new Key("中/英", null, null, null, 1.0f, KeyAction.TOGGLE_LANGUAGE,
                 false, true, 12f, 8f));
         r4.add(new Key(enterLabel, null, null, null, 1.25f, KeyAction.ENTER,
                 false, true, enterLabel.length() > 1 ? 12f : 21f, 8f));
@@ -716,7 +722,30 @@ public final class KeyboardView extends View {
         }
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float textOffset = (fm.ascent + fm.descent) / 2;
-        canvas.drawText(k.label, cx, labelY - textOffset, textPaint);
+        if (k.action == KeyAction.TOGGLE_LANGUAGE && "中/英".equals(k.label)) {
+            String[] parts = {"中", "/", "英"};
+            Typeface normal = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+            Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
+            int active = english ? 2 : 0;
+            float width = 0f;
+            for (int i = 0; i < parts.length; i++) {
+                textPaint.setTypeface(i == active ? bold : normal);
+                width += textPaint.measureText(parts[i]);
+            }
+            float x = cx - width / 2f;
+            textPaint.setTextAlign(Paint.Align.LEFT);
+            for (int i = 0; i < parts.length; i++) {
+                textPaint.setTypeface(i == active ? bold : normal);
+                textPaint.setColor(i == active ? palette.accent : palette.text);
+                canvas.drawText(parts[i], x, labelY - textOffset, textPaint);
+                x += textPaint.measureText(parts[i]);
+            }
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setTypeface(normal);
+            textPaint.setColor(palette.text);
+        } else {
+            canvas.drawText(k.label, cx, labelY - textOffset, textPaint);
+        }
         if (hasSub) {
             subPaint.setTextSize(k.subSp * scaledDensity * heightScale);
             subPaint.setColor(k.action == KeyAction.SHIFT && shiftState == 2
@@ -779,7 +808,7 @@ public final class KeyboardView extends View {
         float titleY = popupPanel.top + 4f * density * scale + titleHeight / 2f
                 - (titleFm.ascent + titleFm.descent) / 2f;
         canvas.drawText("左右滑动选择", popupPanel.centerX(), titleY, subPaint);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < popupCount; i++) {
             RectF r = popupRects[i];
             boolean selected = i == popupIndex;
             keyPaint.setStyle(Paint.Style.FILL);
@@ -812,6 +841,28 @@ public final class KeyboardView extends View {
         popupValues[0] = k.payload.toUpperCase(Locale.ROOT);
         popupValues[1] = k.hint == null ? "" : k.hint;
         popupValues[2] = k.payload.toLowerCase(Locale.ROOT);
+        popupCaptions[0] = "大写";
+        popupCaptions[1] = "符号";
+        popupCaptions[2] = "小写";
+        popupCount = 3;
+        popupIndex = 1;
+        popupOpen = true;
+        k.pressed = false;
+        computePopupRects(k);
+        popupIndex = selectionForPopup(lastTouchX, k);
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        invalidate();
+    }
+
+    private void openPunctuationPopup(Key k) {
+        if (k == null || k.payload == null || k.payload.isEmpty()) return;
+        popupValues[0] = k.payload;
+        popupValues[1] = k.hint == null ? "" : k.hint;
+        popupValues[2] = null;
+        popupCaptions[0] = "";
+        popupCaptions[1] = "";
+        popupCaptions[2] = "";
+        popupCount = 2;
         popupIndex = 1;
         popupOpen = true;
         k.pressed = false;
@@ -828,7 +879,7 @@ public final class KeyboardView extends View {
         float gap = 3f * density * scale;
         float cellW = 52f * density * scale;
         float cellH = 44f * density * scale;
-        float totalW = pad * 2 + cellW * 3 + gap * 2;
+        float totalW = pad * 2 + cellW * popupCount + gap * (popupCount - 1);
         float titleHeight = 11f * density * scale;
         float titleGap = 2f * density * scale;
         float totalH = pad * 2 + titleHeight + titleGap + cellH;
@@ -843,7 +894,7 @@ public final class KeyboardView extends View {
         if (y < density) y = density;
         popupPanel.set(x, y, x + totalW, y + totalH);
         float cellsTop = y + pad + titleHeight + titleGap;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < popupCount; i++) {
             float left = x + pad + i * (cellW + gap);
             popupRects[i].set(left, cellsTop, left + cellW, cellsTop + cellH);
         }
@@ -854,6 +905,9 @@ public final class KeyboardView extends View {
         float threshold = Math.max(8f * density,
                 Math.min(24f * density * heightScale, k.rect.width() * 0.42f));
         float dx = fingerX - downX;
+        if (popupCount <= 2) {
+            return dx < -threshold ? 0 : 1;
+        }
         if (dx < -threshold) return 0;
         if (dx > threshold) return 2;
         return 1;
@@ -888,6 +942,8 @@ public final class KeyboardView extends View {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 if (k.repeatable || k.action == KeyAction.SPACE
                         || (k.action == KeyAction.LETTER
+                        && k.hint != null && !k.hint.isEmpty())
+                        || (k.action == KeyAction.PUNCTUATION
                         && k.hint != null && !k.hint.isEmpty())) {
                     handler.postDelayed(longPressRunnable, 420);
                 }
@@ -959,7 +1015,7 @@ public final class KeyboardView extends View {
                 lastTouchX = event.getX();
                 lastTouchY = event.getY();
                 if (popupOpen) {
-                    String value = popupIndex >= 0 && popupIndex < 3
+                    String value = popupIndex >= 0 && popupIndex < popupCount
                             ? popupValues[popupIndex] : null;
                     closePopup();
                     clearTimers();
