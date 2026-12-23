@@ -13,6 +13,8 @@ public final class VoiceAudio {
     static final float TARGET_PEAK = 30000f;
     /** Never amplify frames whose strongest level is below this. */
     static final float MIN_SPEECH_RMS = 40f;
+    /** Below this raw level the microphone is almost certainly only picking up room noise. */
+    static final float MIN_RECOGNITION_RMS = 120f;
     static final float MAX_GAIN = 30f;
     private static final int FRAME = 320; // 20 ms at 16 kHz
 
@@ -83,5 +85,41 @@ public final class VoiceAudio {
 
     public static short[] normalize(short[] input) {
         return normalize(input, input == null ? 0 : input.length);
+    }
+
+    /**
+     * A cheap pre-decode gate. Small offline models like to invent words such
+     * as "yeah okay" when fed amplified room noise; this rejects recordings
+     * that never contain a speech-level frame.
+     */
+    public static boolean hasSpeechForRecognition(short[] input, int length) {
+        if (input == null || length <= 0) return false;
+        if (length > input.length) length = input.length;
+        if (length <= 0) return false;
+        double mean = 0;
+        for (int i = 0; i < length; i++) mean += input[i];
+        mean /= length;
+        double maxFrame = 0;
+        int frames = length / FRAME;
+        if (frames < 1) {
+            double sum = 0;
+            for (int i = 0; i < length; i++) {
+                double v = input[i] - mean;
+                sum += v * v;
+            }
+            maxFrame = Math.sqrt(sum / length);
+        } else {
+            for (int f = 0; f < frames; f++) {
+                double sum = 0;
+                int start = f * FRAME;
+                for (int i = start; i < start + FRAME; i++) {
+                    double v = input[i] - mean;
+                    sum += v * v;
+                }
+                double level = Math.sqrt(sum / FRAME);
+                if (level > maxFrame) maxFrame = level;
+            }
+        }
+        return maxFrame >= MIN_RECOGNITION_RMS;
     }
 }

@@ -259,7 +259,11 @@ public final class OfflineSpeech {
                             && now >= nextPartialAt) {
                         nextPartialAt = now + 600L;
                         try {
-                            String partial = decodeText(s, audio.toArray());
+                            short[] rawChunk = audio.toArray();
+                            if (!VoiceAudio.hasSpeechForRecognition(rawChunk, rawChunk.length)) {
+                                continue;
+                            }
+                            String partial = decodeText(s, rawChunk);
                             if (!partial.isEmpty() && !s.cancelled && !s.stopRequested
                                     && !partial.equals(lastPartial)) {
                                 lastPartial = partial;
@@ -300,13 +304,18 @@ public final class OfflineSpeech {
             finishSession(s, null, "没有检测到语音");
             return;
         }
+        short[] rawAudio = audio.toArray();
+        if (!VoiceAudio.hasSpeechForRecognition(rawAudio, rawAudio.length)) {
+            finishSession(s, null, "没有检测到语音");
+            return;
+        }
         String text;
         try {
             if (s.cancelled) {
                 cleanupSession(s);
                 return;
             }
-            text = decodeText(s, audio.toArray());
+            text = decodeText(s, rawAudio);
         } catch (Throwable t) {
             Log.e(TAG, "offline decode failed", t);
             finishSession(s, null, "离线语音识别失败");

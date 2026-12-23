@@ -24,6 +24,8 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.widget.Toast;
 
@@ -139,6 +141,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private List<Candidate> nextCharCandidates = Collections.emptyList();
     private boolean nextPredictionsActive;
     private boolean hostComposingActive = false;
+    private int hostCompositionCaret = 0;
     private long lastHostCompositionUpdate = 0;
 
     private final List<String> clipHistory = new ArrayList<>();
@@ -450,6 +453,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
             pinyinCaret = 0;
             currentCandidates = Collections.emptyList();
             hostComposingActive = false;
+            hostCompositionCaret = 0;
             updateCandidatesUi();
         } else if (composition.isEmpty()) {
             // Cursor moves change the preceding character; refresh next-word
@@ -1510,14 +1514,62 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 debug("host setComposingText(empty)");
                 ic.setComposingText("", 1);
                 hostComposingActive = false;
+                hostCompositionCaret = 0;
                 lastHostCompositionUpdate = SystemClock.uptimeMillis();
             }
         } else {
             debug("host setComposingText(" + composition + ")");
             ic.setComposingText(composition, 1);
             hostComposingActive = true;
+            hostCompositionCaret = composition.length();
             lastHostCompositionUpdate = SystemClock.uptimeMillis();
+            syncHostComposingCaret();
         }
+    }
+
+    /** Keep the host cursor inside the composing pinyin so it can be moved and edited. */
+    private void syncHostComposingCaret() {
+        if (composition.isEmpty() || !hostComposingActive) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        lastHostCompositionUpdate = SystemClock.uptimeMillis();
+        int targetCaret = Math.max(0, Math.min(composition.length(), pinyinCaret));
+        try {
+            ExtractedText extracted = ic.getExtractedText(new ExtractedTextRequest(), 0);
+            if (extracted != null && extracted.text != null) {
+                int selection = extracted.selectionEnd;
+                if (selection < 0) selection = extracted.selectionStart;
+                String text = extracted.text.toString();
+                int compositionStart = -1;
+                int from = 0;
+                while (true) {
+                    int index = text.indexOf(composition, from);
+                    if (index < 0) break;
+                    if (selection >= index && selection <= index + composition.length()) {
+                        compositionStart = index;
+                        break;
+                    }
+                    from = index + 1;
+                }
+                if (compositionStart >= 0) {
+                    int start = extracted.startOffset + compositionStart;
+                    if (ic.setSelection(start + targetCaret, start + targetCaret)) {
+                        hostCompositionCaret = targetCaret;
+                        return;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        // Some hosts do not expose ExtractedText. Move from the last known
+        // composing caret, never from the end, or repeated slides would jump
+        // past the beginning of the composition.
+        int delta = targetCaret - hostCompositionCaret;
+        int key = delta < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+        for (int i = 0; i < Math.abs(delta); i++) {
+            sendArrow(ic, key);
+        }
+        hostCompositionCaret = targetCaret;
     }
 
     private void updateHostAndCandidates() {
@@ -2087,6 +2139,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (index > composition.length()) index = composition.length();
         pinyinCaret = index;
         syncPinyinCaretUi();
+        syncHostComposingCaret();
     }
 
     @Override
@@ -2102,6 +2155,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
             if (next != pinyinCaret) {
                 pinyinCaret = next;
                 syncPinyinCaretUi();
+                syncHostComposingCaret();
             }
             return;
         }
