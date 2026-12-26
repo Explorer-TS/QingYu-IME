@@ -16,7 +16,10 @@ import com.k2fsa.sherpa.onnx.OnlineRecognizer;
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OnlineStream;
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
+import com.local.qingyuime.model.ModelCatalog;
+import com.local.qingyuime.model.ModelStore;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
@@ -112,6 +115,16 @@ public final class XAsrSpeech {
     }
 
     public void preload() {
+        File dir = ModelStore.modelDir(context, ModelCatalog.voiceBase());
+        if (!new File(dir, "xasr/encoder.int8.onnx").isFile()
+                || !new File(dir, "xasr/decoder.onnx").isFile()
+                || !new File(dir, "xasr/joiner.int8.onnx").isFile()
+                || !new File(dir, "xasr/tokens.txt").isFile()) {
+            synchronized (lock) {
+                lastError = "语音基础包未下载";
+            }
+            return;
+        }
         synchronized (lock) {
             if (releaseRequested || recognizer != null || loading) return;
             loading = true;
@@ -121,14 +134,15 @@ public final class XAsrSpeech {
             OnlineRecognizer built = null;
             String error = null;
             try {
+                File packDir = ModelStore.modelDir(context, ModelCatalog.voiceBase());
                 FeatureConfig feature = new FeatureConfig(SAMPLE_RATE, 80, 0.0f);
                 OnlineTransducerModelConfig transducer = new OnlineTransducerModelConfig();
-                transducer.setEncoder("xasr/encoder.int8.onnx");
-                transducer.setDecoder("xasr/decoder.onnx");
-                transducer.setJoiner("xasr/joiner.int8.onnx");
+                transducer.setEncoder(new File(packDir, "xasr/encoder.int8.onnx").getAbsolutePath());
+                transducer.setDecoder(new File(packDir, "xasr/decoder.onnx").getAbsolutePath());
+                transducer.setJoiner(new File(packDir, "xasr/joiner.int8.onnx").getAbsolutePath());
                 OnlineModelConfig model = new OnlineModelConfig();
                 model.setTransducer(transducer);
-                model.setTokens("xasr/tokens.txt");
+                model.setTokens(new File(packDir, "xasr/tokens.txt").getAbsolutePath());
                 model.setNumThreads(2);
                 model.setProvider("cpu");
                 model.setModelType("zipformer2");
@@ -138,7 +152,7 @@ public final class XAsrSpeech {
                 config.setEnableEndpoint(false);
                 config.setDecodingMethod("greedy_search");
                 config.setMaxActivePaths(4);
-                built = new OnlineRecognizer(context.getAssets(), config);
+                built = new OnlineRecognizer(null, config);
             } catch (Throwable t) {
                 error = messageOf(t, "X-ASR 模型加载失败");
                 Log.e(TAG, "X-ASR load failed", t);

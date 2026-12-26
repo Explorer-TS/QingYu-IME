@@ -59,6 +59,27 @@ public class PinyinCheck {
         expect(e, false, "xianzai", "现在", null);
         expect(e, false, "hello", "hello", null);
         expect(e, false, "haode", "好的", null);
+        // Expanded modern lexicon coverage and polyphonic overrides.
+        expect(e, false, "chongdianbao", null, "充电宝");
+        expect(e, false, "pengyouquan", null, "朋友圈");
+        expect(e, false, "dianzan", null, "点赞");
+        expect(e, false, "zhibojian", null, "直播间");
+        expect(e, false, "neijuan", null, "内卷");
+        expect(e, false, "tiaoxiu", null, "调休");
+        expect(e, false, "huankuan", null, "还款");
+        expect(e, false, "yueping", null, "乐评");
+        expect(e, false, "chailv", null, "差旅");
+        expect(e, false, "tanchuang", null, "弹窗");
+        expect(e, false, "changtongwa", null, "长筒袜");
+        // THUOCL high-frequency place/institution terms and classical phrases.
+        expect(e, false, "gouwuzhongxin", null, "购物中心");
+        expect(e, false, "guojijichang", null, "国际机场");
+        expect(e, false, "pifashichang", null, "批发市场");
+        expect(e, false, "shiyanxiaoxue", null, "实验小学");
+        expect(e, false, "minyishiweitian", null, "民以食为天");
+        expect(e, false, "meifengjiajiebeisiqin", null, "每逢佳节倍思亲");
+        expect(e, false, "shangdu", null, "上都");
+        expect(e, false, "duyun", null, "都匀");
         expect(e, false, "jian", null, "键");
         expect(e, false, "chongzhi", "重置", null);
         expect(e, false, "wenquxing", "文曲星", null);

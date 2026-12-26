@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从 jieba 频率词典 + pypinyin 生成离线输入法词库。输出 gzip 压缩 TSV。"""
+"""从 jieba 频率词典、THUOCL、新华词表、补充常用词和 pypinyin 生成离线词库。输出 gzip 压缩 TSV。"""
 import gzip, os, re, sys
 from collections import defaultdict
 import jieba
@@ -28,11 +28,12 @@ with open(JIEBA_DICT, encoding='utf-8') as f:
         if len(parts) < 2:
             continue
         w, freq = parts[0], int(parts[1])
+        pos = parts[2] if len(parts) >= 3 else ''
         if CJK.match(w):
-            entries.append((w, freq))
+            entries.append((w, freq, pos))
 
 # ---- 单字：全部 CJK 单字，含全部异读音 ----
-chars_sorted = sorted([(w, f) for w, f in entries if len(w) == 1], key=lambda x: -x[1])
+chars_sorted = sorted([(w, f) for w, f, pos in entries if len(w) == 1], key=lambda x: -x[1])
 chars = chars_sorted  # all single CJK characters in the jieba dictionary
 char_by_pinyin = defaultdict(list)
 
@@ -75,9 +76,13 @@ for r, lst in char_by_pinyin.items():
     out = sorted(best.values(), key=lambda x: (-int(x[2]), -x[1]))[:140]
     char_by_pinyin[r] = out
 
-# ---- 词：2~8 字中文词，频率 >= 15，最多 80000 条，再补充少量日用短语 ----
-words = sorted([(w, f) for w, f in entries if 2 <= len(w) <= 8], key=lambda x: -x[1])
-words = [(w, f) for w, f in words if f >= 15][:80000]
+# ---- 词：2~8 字中文词 ----
+# 先保留原来的主词表（jieba 频率 >=15 的前 80000 条）。后面的 THUOCL/新华
+# 只补缺词，不会覆盖这些频率；因此已有词条的频率不变。
+LOW_FREQ_KEEP_POS = {'n', 'v', 'a', 'i', 'l', 'nz', 'vn', 'an', 'ad', 'vd', 'z'}
+base_words = [(w, f) for w, f, pos in entries
+              if 2 <= len(w) <= 8 and f >= 15]
+words = sorted(base_words, key=lambda x: -x[1])[:80000]
 # jieba 把不少口语短语切成多个词；补充一批高频日用短语，让整句连打更可靠。
 EXTRA_PHRASES = {
     '你好吗': 5000, '我很好': 3000, '我没事': 2000, '谢谢你': 5000,
@@ -155,6 +160,24 @@ TONE_OVERRIDES = {
     '弟弟': 'dì di', '妹妹': 'mèi mei', '奶奶': 'nǎi nai',
     '爷爷': 'yé ye', '阿姨': 'ā yí', '叔叔': 'shū shu',
     '谢谢': 'xiè xie', '对不起': 'duì bu qǐ', '没关系': 'méi guān xi',
+    # new common words with non-default polyphonic readings
+    '朋友圈': 'péng you quān', '干衣机': 'gān yī jī',
+    '干发帽': 'gān fà mào', '速干衣': 'sù gān yī',
+    '发圈': 'fà quān', '发夹': 'fà jiā', '发膜': 'fà mó',
+    '植发': 'zhí fà', '直发': 'zhí fà', '直发夹': 'zhí fà jiā',
+    '银发经济': 'yín fà jīng jì',
+    '还款': 'huán kuǎn', '还车': 'huán chē',
+    '提前还款': 'tí qián huán kuǎn', '最低还款': 'zuì dī huán kuǎn',
+    '育儿假': 'yù ér jià',
+    '调休': 'tiáo xiū', '调休申请': 'tiáo xiū shēn qǐng',
+    '弹窗': 'tán chuāng',
+    '应援': 'yìng yuán', '应援色': 'yìng yuán sè',
+    '差旅': 'chāi lǚ', '乐评': 'yuè píng', '炸鸡': 'zhá jī',
+    '长筒袜': 'cháng tǒng wà', '截长图': 'jié cháng tú',
+    '长隆': 'cháng lóng',
+    # place names with non-default readings added by the THUOCL place list
+    '上都': 'shàng dū', '都匀': 'dū yún',
+    '公安分局': 'gōng ān fēn jú',
 }
 
 word_dict = {w: f for w, f in words}
@@ -210,6 +233,78 @@ for path, freq in ((XINHUA_IDIOMS, 30), (XINHUA_WORDS, 20)):
             if w not in word_dict:
                 word_dict[w] = freq
 
+# 在保留旧词表频率的前提下，再扩大 jieba 覆盖：
+# 1) 频率 >=15 但被旧 80000 条上限截掉的词；
+# 2) 频率 5-14、2-4 字、常见实词词性的中频词（过滤人名/地名/机构/数字等）。
+jieba_extra_added = 0
+for w, f, pos in entries:
+    if w in word_dict:
+        continue
+    if not (2 <= len(w) <= 8):
+        continue
+    if f >= 15 or (5 <= f < 15 and len(w) <= 4 and pos in LOW_FREQ_KEEP_POS):
+        word_dict[w] = f
+        jieba_extra_added += 1
+
+# THUOCL 的地名/机构与诗词表：只取较高 DF 的词，避免大量乡村街道和生僻诗句；
+# 只补旧词表没有的词。地点/机构名按 DF 折算并压低上限，避免压过核心常用词。
+THUOCL_EXTRA = [
+    ('THUOCL_diming.txt', 500, 20),
+    ('THUOCL_poem.txt', 200, 5),
+]
+thuocl_extra_added = 0
+for name, min_df, scale in THUOCL_EXTRA:
+    path = os.path.join(THUOCL_DIR, name)
+    if not os.path.exists(path):
+        continue
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            parts = line.rstrip('\n').split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 8):
+                continue
+            try:
+                df = int(parts[1])
+            except ValueError:
+                continue
+            if df < min_df or w in word_dict:
+                continue
+            word_dict[w] = max(30, min(200, df // scale))
+            thuocl_extra_added += 1
+
+# 本项目自行整理的现代常用词（Apache-2.0）：补齐旧词库缺少的现代生活、工作、
+# 学习、数码、出行、购物、网络用语等词汇。允许提高已有低频词的频率以改善排序。
+COMMON_EXTRA = os.path.join(os.path.dirname(__file__), 'common-extra-words.txt')
+common_extra_new = 0
+common_extra_boosted = 0
+if os.path.exists(COMMON_EXTRA):
+    with open(COMMON_EXTRA, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 8):
+                continue
+            try:
+                freq = int(parts[1])
+            except ValueError:
+                continue
+            if freq <= 0:
+                continue
+            old = word_dict.get(w, 0)
+            if freq > old:
+                word_dict[w] = freq
+                if old == 0:
+                    common_extra_new += 1
+                else:
+                    common_extra_boosted += 1
+
 words = sorted(word_dict.items(), key=lambda x: -x[1])
 word_rows = []
 for w, freq in words:
@@ -239,6 +334,9 @@ with gzip.open(os.path.join(OUT_DIR, 'words.tsv.gz'), 'wt', encoding='utf-8', co
 
 # 简单统计
 print('chars', len(chars), 'pinyin_keys', len(char_by_pinyin), 'word_rows', len(word_rows))
+print('jieba_extra_added', jieba_extra_added)
+print('thuocl_extra_added', thuocl_extra_added)
+print('common_extra_new', common_extra_new, 'common_extra_boosted', common_extra_boosted)
 for p in ['ni','hao','wo','shi','xian','nihao','nihaoma','lv','nv']:
     print(p, [x[0] for x in char_by_pinyin.get(p, [])[:8]])
 print('assets:')

@@ -2,6 +2,8 @@ package com.local.qingyuime.model;
 
 import android.content.Context;
 
+import com.local.qingyuime.Prefs;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
@@ -13,6 +15,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -25,6 +28,7 @@ public final class ModelStore {
     private static final String BASE_DIR = "model_store";
     private static final String VOICE_DIR = "voice";
     private static final String TRANSLATION_DIR = "translation";
+    private static final String PACK_DIR = "packs";
     private static final String DOWNLOAD_DIR = "downloads";
     private static final String COMPLETE = ".complete";
 
@@ -43,7 +47,12 @@ public final class ModelStore {
         return new File(new File(baseDir(context), TRANSLATION_DIR), model.id);
     }
 
+    public static File packDir(Context context, OfflineModel model) {
+        return new File(new File(baseDir(context), PACK_DIR), model.id);
+    }
+
     public static File modelDir(Context context, OfflineModel model) {
+        if (model.kind == OfflineModel.Kind.PACK) return packDir(context, model);
         if (model.kind == OfflineModel.Kind.VOICE) return voiceDir(context, model);
         return translationDir(context, model);
     }
@@ -63,23 +72,28 @@ public final class ModelStore {
             throws IOException {
         if (model == null) throw new IOException("模型不存在");
         if (model.bundled) return;
-        if (model.kind == OfflineModel.Kind.VOICE) {
-            installVoice(context, model, progress);
-        } else {
+        if (model.kind == OfflineModel.Kind.TRANSLATION) {
             installTranslation(context, model, progress);
+        } else {
+            installZipModel(context, model, progress);
         }
     }
 
-    private static void installVoice(Context context, OfflineModel model, Progress progress)
+    private static void installZipModel(Context context, OfflineModel model, Progress progress)
             throws IOException {
         File downloads = new File(baseDir(context), DOWNLOAD_DIR);
         ensureDir(downloads);
         File zip = new File(downloads, model.id + ".zip.part");
-        downloadWithFallback(new String[]{model.zipUrl, model.zipFallbackUrl},
-                zip, 0L, model.bytes, "下载", progress);
+        downloadWithFallback(new String[]{
+                        resolvePackUrl(context, model.zipUrl),
+                        resolvePackUrl(context, model.zipFallbackUrl)},
+                zip, 0L, model.bytes, "下载", progress, model.sha256);
         if (progress != null) progress.onProgress("解压", 100, model.bytes, model.bytes);
-        File target = voiceDir(context, model);
-        File tmp = new File(new File(baseDir(context), VOICE_DIR), model.id + ".tmp");
+        File parent = new File(baseDir(context),
+                model.kind == OfflineModel.Kind.PACK ? PACK_DIR : VOICE_DIR);
+        ensureDir(parent);
+        File target = new File(parent, model.id);
+        File tmp = new File(parent, model.id + ".tmp");
         deleteRecursively(tmp);
         deleteRecursively(target);
         ensureDir(tmp);
@@ -107,7 +121,7 @@ public final class ModelStore {
                 File dest = new File(tmp, spec.relativePath);
                 ensureDir(dest.getParentFile());
                 downloadWithFallback(new String[]{spec.url, spec.fallbackUrl},
-                        dest, downloaded, total, "下载", progress);
+                        dest, downloaded, total, "下载", progress, null);
                 downloaded += Math.max(1L, spec.bytes);
                 if (progress != null) {
                     int pct = (int) Math.min(100L, downloaded * 100L / total);
@@ -123,9 +137,33 @@ public final class ModelStore {
         }
     }
 
+    /** Resolve "pack:<filename>" against the user-configurable pack mirror. */
+    private static String resolvePackUrl(Context context, String url) {
+        if (url == null) return null;
+        if (!url.startsWith("pack:")) return url;
+        return Prefs.getModelPackBaseUrl(context) + url.substring("pack:".length());
+    }
+
+    private static String sha256(File file) throws IOException {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
+                byte[] buffer = new byte[1024 * 1024];
+                int n;
+                while ((n = in.read(buffer)) != -1) digest.update(buffer, 0, n);
+            }
+            StringBuilder out = new StringBuilder();
+            for (byte b : digest.digest()) out.append(String.format("%02x", b & 0xff));
+            return out.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 不可用", e);
+        }
+    }
+
     private static void downloadWithFallback(String[] urls, File dest,
                                              long baseDownloaded, long total,
-                                             String stage, Progress progress)
+                                             String stage, Progress progress,
+                                             String expectedSha256)
             throws IOException {
         IOException last = null;
         for (String url : urls) {
@@ -134,6 +172,13 @@ public final class ModelStore {
                 File parent = dest.getParentFile();
                 if (parent != null) ensureDir(parent);
                 downloadOne(url, dest, baseDownloaded, total, stage, progress);
+                if (expectedSha256 != null && !expectedSha256.isEmpty()) {
+                    String actual = sha256(dest);
+                    if (!expectedSha256.equalsIgnoreCase(actual)) {
+                        dest.delete();
+                        throw new IOException("文件校验失败：" + url);
+                    }
+                }
                 return;
             } catch (IOException e) {
                 last = e;
@@ -195,7 +240,7 @@ public final class ModelStore {
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(20000);
             c.setReadTimeout(60000);
-            c.setRequestProperty("User-Agent", "QingYuIME/3.36.18");
+            c.setRequestProperty("User-Agent", "QingYuIME/4.0.0");
             c.setRequestProperty("Accept-Encoding", "identity");
             int code = c.getResponseCode();
             if (code == HttpURLConnection.HTTP_MOVED_PERM

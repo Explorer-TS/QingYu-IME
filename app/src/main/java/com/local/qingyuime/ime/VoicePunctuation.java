@@ -1,20 +1,17 @@
 package com.local.qingyuime.ime;
 
 import android.content.Context;
-import android.content.res.AssetFileDescriptor;
-import android.content.res.AssetManager;
-
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OnnxValue;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtSession;
+import com.local.qingyuime.model.ModelCatalog;
+import com.local.qingyuime.model.ModelStore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,9 +30,9 @@ import java.util.Map;
  */
 public final class VoicePunctuation implements AutoCloseable {
     private static final int MAX_TOKENS = 510;
-    private static final String MODEL_ASSET = "firered/punc.int8.onnx";
+    private static final String MODEL_PATH = "firered/punc.int8.onnx";
     private static final long MODEL_BYTES = 102558533L;
-    private static final String VOCAB_ASSET = "firered/vocab.txt";
+    private static final String VOCAB_PATH = "firered/vocab.txt";
     private static final char[] LABELS = {0, '，', '。', '？', '！'};
 
     private final OrtEnvironment environment;
@@ -78,7 +75,14 @@ public final class VoicePunctuation implements AutoCloseable {
             options.setIntraOpNumThreads(2);
             options.setInterOpNumThreads(1);
             options.addCPU(true);
-            String raw = new String(readAsset(context.getAssets(), VOCAB_ASSET),
+            File dir = ModelStore.modelDir(context, ModelCatalog.voiceBase());
+            File model = new File(dir, MODEL_PATH);
+            File vocab = new File(dir, VOCAB_PATH);
+            if (!model.isFile() || model.length() != MODEL_BYTES) {
+                throw new IOException("FireRedPunc 模型未下载或不完整");
+            }
+            if (!vocab.isFile()) throw new IOException("FireRedPunc 词表未下载");
+            String raw = new String(readFile(vocab),
                     StandardCharsets.UTF_8);
             String[] lines = raw.split("\n", -1);
             int n = lines.length;
@@ -90,7 +94,6 @@ public final class VoicePunctuation implements AutoCloseable {
             }
             Integer unk = tokenIds.get("[UNK]");
             unkId = unk == null ? 100 : unk;
-            File model = installModel(context);
             created = environment.createSession(model.getAbsolutePath(), options);
             ok = true;
         } catch (Throwable t) {
@@ -350,49 +353,8 @@ public final class VoicePunctuation implements AutoCloseable {
                 || (cp >= '0' && cp <= '9') || cp == '\'';
     }
 
-    private static File installModel(Context context) throws IOException {
-        File dir = new File(context.getFilesDir(), "firered-punc");
-        if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建标点模型目录");
-        // Force a fresh on-disk copy under a new name. Older installs may
-        // still hold an unverified/partial punc.int8.onnx; that file was
-        // silently reused because compressed assets have no usable openFd
-        // length.
-        for (String stale : new String[]{"punc.q8w.onnx", "punc.int8.onnx"}) {
-            File old = new File(dir, stale);
-            if (old.exists()) old.delete();
-        }
-        File target = new File(dir, "punc.int8.v3.onnx");
-        if (target.exists() && target.length() == MODEL_BYTES) return target;
-        if (target.exists()) target.delete();
-        File part = new File(dir, "punc.int8.v3.onnx.part");
-        try (InputStream in = context.getAssets().open(MODEL_ASSET);
-             FileOutputStream out = new FileOutputStream(part)) {
-            byte[] buffer = new byte[1024 * 1024];
-            int n;
-            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
-        }
-        if (part.length() != MODEL_BYTES) {
-            part.delete();
-            throw new IOException("FireRedPunc 模型文件长度不符");
-        }
-        if (!part.renameTo(target)) {
-            try (FileInputStream in = new FileInputStream(part);
-                 FileOutputStream out = new FileOutputStream(target)) {
-                byte[] buffer = new byte[1024 * 1024];
-                int n;
-                while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
-            }
-            if (!part.delete()) part.deleteOnExit();
-        }
-        if (target.length() != MODEL_BYTES) {
-            target.delete();
-            throw new IOException("FireRedPunc 模型写入不完整");
-        }
-        return target;
-    }
-
-    private static byte[] readAsset(AssetManager assets, String name) throws IOException {
-        try (InputStream in = assets.open(name)) {
+    private static byte[] readFile(File file) throws IOException {
+        try (FileInputStream in = new FileInputStream(file)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             int n;

@@ -2,12 +2,13 @@
 
 一个以离线输入为主的 Android 中文输入法。目标是把「能装上、能打字、能切换」的
 基础体验先跑通，后续可以在这个工程上继续加云词库、皮肤、更多手写模型等。
-语音默认使用安装包里自带的 X-ASR 中英流式模型，可在开发者模式切换 SenseVoice 多语言模型；俄/法/德/西中档使用按需下载的轻量 Vosk 模型，小/大语音模型和其余离线翻译模型也按需下载；简繁转换词典已内置；下载完成后识别/翻译都在本机完成（见隐私）。
+语音默认使用 X-ASR 中英流式模型；X-ASR 与语音标点模型打包为首次按需下载的「语音基础包」，SenseVoice 多语言模型是可选包；俄/法/德/西中档使用按需下载的轻量 Vosk 模型，小/大语音模型和其余离线翻译模型也按需下载；简繁转换词典已内置；下载完成后识别/翻译都在本机完成（见隐私）。安装包保留键盘、词典、手写、4M 候选重排、ochwpro 和 fastText 语种识别等基础能力，约 67MB。
 
 包名：`com.local.qingyuime`  
-版本：3.36.18
+版本：4.0.0
 最新 APK：[GitHub Releases](https://github.com/Explorer-TS/QingYu-IME/releases/latest)
-发布说明：[3.36.18 相对 3.28.2 的更新](RELEASE_NOTES_3.36.18.md)
+发布说明：[4.0.0 相对 3.36.18 的更新](RELEASE_NOTES_4.0.0.md)
+模型包：同 Release 附件 `qingyu-ime-4.0.0-voice-base.zip`、`qingyu-ime-4.0.0-sensevoice.zip`
 ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 
 ## 基础使用说明
@@ -49,10 +50,11 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 
 ### 四、语音、翻译与模型
 
-- 语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认内置 X-ASR（480ms 流式，中英标点）；可在设置→开发者模式→语音模型测试切回 SenseVoice 多语言中模型（中文/English/日本語/한국어）。X-ASR 边录边出字，松手后补一段静音收尾并提交最终结果。俄/法/德/西中档使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。
-- 语音结果：说话时实时预览，松手后定稿；提前松手时即使引擎没有返回最终文本，也会保留并提交最后一段实时文字。开发者模式“语音自动标点”开关（默认关）：开启时由 FireRedPunc 对整段补标点（初始化/自检失败用 ct-punc 兜底），并在有实际文字、模型没有给句末标点时补一个逗号；关闭时不做整段和末尾额外补标点，保留 X-ASR/SenseVoice 识别器自己输出的标点。无论开关开/关，每次语音输入都会调用衔接处模型判断上一句与本句之间是否补标点（FireRedPunc 无判定时 ct-punc 兜底）；开启时，下一次语音输入还会重判上一句末尾的自动标点——模型认为不需要就删掉，认为需要就按模型判定换成逗号等标点并衔接。之后按任意标点键会用新标点替换自动逗号；按删除键则正常删除。提交前会去掉全角中文标点（，。？！、；：）前后多余空格，英文半角标点后的空格保留。MacBERT4CSC 语音上下文纠错当前暂时停用（实测会把正确文字误改，模型仍随包内置、待重新验证）。静音或只有标点时不插入内容。
+- 语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认 X-ASR（480ms 流式，中英标点，首次语音前需下载约 259MB 语音基础包）；可在设置→开发者模式→语音模型测试切回 SenseVoice 多语言中模型（需单独下载约 160MB 包；中文/English/日本語/한국어）。X-ASR 边录边出字，松手后补一段静音收尾并提交最终结果。俄/法/德/西中档使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。
+- 语音结果：说话时实时预览，松手后定稿；提前松手时即使引擎没有返回最终文本，也会保留并提交最后一段实时文字。开发者模式“语音自动标点”开关（默认关）：开启时由 FireRedPunc 对整段补标点（初始化/自检失败用 ct-punc 兜底），并在有实际文字、模型没有给句末标点时补一个逗号；关闭时不做整段和末尾额外补标点，保留 X-ASR/SenseVoice 识别器自己输出的标点。无论开关开/关，每次语音输入都会调用衔接处模型判断上一句与本句之间是否补标点（FireRedPunc 无判定时 ct-punc 兜底）；开启时，下一次语音输入还会重判上一句末尾的自动标点——模型认为不需要就删掉，认为需要就按模型判定换成逗号等标点并衔接。之后按任意标点键会用新标点替换自动逗号；按删除键则正常删除。提交前会去掉全角中文标点（，。？！、；：）前后多余空格，英文半角标点后的空格保留。MacBERT4CSC 语音上下文纠错当前暂时停用（实测会把正确文字误改，4.0.0 轻量包不内置该模型）。静音或只有标点时不插入内容。
 - 翻译：把底部功能键设为「翻译」后可打开面板，选择识别语种和目标语种，在当前输入框或选中文字上本机翻译；源语言选「自动」时用内置 fastText lid.176 识别文字语言（拉丁文字不再一律当英语）；翻译页语言区与底部按钮之间有「语音输入（按住）」键，可把语音结果直接作为原文，已有目标语言时自动翻译；语言按钮放大到 12.5sp，原文/译文各排成两行、不再横向滚动，面板高度 296dp。支持简体中文、繁體中文、English、한국어、日本語、Русский、Français、Deutsch、Español；简繁互转直接使用内置词典，无需下载；其他翻译首次使用需下载所需模型。韩语目前仅支持作为原文。
-- 模型管理：在「语音与翻译模型」里，大、中、小、翻译模型可点标题折叠；简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。
+- 模型管理：在「语音与翻译模型」里，语音基础包、大/中/小模型和翻译模型可点标题折叠；SenseVoice 改为按需下载，简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。
+- 模型包下载源：默认 GitHub Release v4.0.0；可在设置→开发者模式→「模型包下载源」改成可用的镜像目录。
 
 ### 五、键盘与设置
 
@@ -75,7 +77,7 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
   继续输入会逐步缩小范围；最多显示 100 个候选。
 - 中文九键 T9：2–9 字母映射、词组与逐字候选。
 - 离线手写中文：默认 Handwritten 旧 NCNN 模型（3755 字），ochwpro ONNX 模型（7356 个汉字）也保留，可在设置→开发者模式切换；
-- 离线语音模型：默认 X-ASR（480ms 流式，中英标点，模型随 APK 打包）；设置→开发者模式→语音模型测试可切回 SenseVoice；
+- 离线语音模型：默认 X-ASR（480ms 流式，中英标点，需下载语音基础包）；设置→开发者模式→语音模型测试可切回 SenseVoice（可选下载包）；
 - 候选重排：默认开启 chinese-ime-lm 4M；设置→开发者模式→候选重排模型（4M，实验）可关闭；它按上文的整句模型对覆盖整个拼音的候选重新排序；
   支持退一画、空格选首选/长按语音、换行；右侧删除键上滑可清除前面内容。识别使用笔画轨迹序列（每笔最多 8 点、固定 200 步），再结合前后文词频重排，最多给出 16 个候选。左侧是书写区，右侧是 26 键式
   删除键和 ，。？！ 标点列，底部是符号、123、空格（长按语音）、中/英、换行。
@@ -110,9 +112,9 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 - 字母提示：1.6 起在字母上方居中显示数字/符号提示：
   Q–P 上方是 1–9、0；A~、S!、D@、F#、G%、H“、J”、K*、L?；
   Z(、X)、C-、V_、B:、N;、M/。长按弹窗中间的符号也使用这些值。
-- 字库/词库：单字从 6,000 扩充到 11,580（jieba 词频词典中的全部 CJK 单字），
-  词语从 30,000 扩充到 80,019（2–8 字，含词频较低的「求索」），并补充
-  「你好吗」「深度求索」等一批口语短语。整串是已知词时优先显示整词；
+- 字库/词库：目前单字 11,580 个（jieba 词频词典中的全部 CJK 单字）、
+  2–8 字词条 194,203 条：保留历史词条，并补充现代常用词、口语短语、jieba 中频实词和高 DF 的地名/机构/名句，
+  另有「你好吗」「深度求索」等口语短语。整串是已知词时优先显示整词；
   没有整词时不再对整串瞎猜：只给第一个词或首音节的候选，选完后再显示下一段。
 - 个性化词频：完整候选词被用户点选（或用空格选首选）后，会按「输入方式 + 当前拼音/九键串 + 词」
   在本机记数；再次以同样输入时，词频高的候选会排在前面。英文纠错候选被点选后也按
@@ -133,14 +135,13 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
   或替换原文。简繁互转使用内置 OpenCC 词典，不下载模型即可使用；其他语种在本机离线运行，
   在「语音与翻译模型」里下载「中英互译」及需要的语种插件，非 English 语种之间会自动经 English 中转（可能需要下载两个插件）。
   模型未下载时只提示并指导去设置下载，不上传文字。
-- 模型管理：设置 →「语音与翻译模型」页把大模型、中模型、小模型、翻译模型分成可折叠的分组（分类默认折叠）；下载完成的模型会自动出现在最上面的「已下载」，删除后回到原分类。
+- 模型管理：设置 →「语音与翻译模型」页把语音基础包、大模型、中模型、小模型、翻译模型分成可折叠的分组；语音基础包默认展开，其余分类默认折叠；下载完成的模型会自动出现在最上面的「已下载」，删除后回到原分类。
 - 中文拼音纠错：输入拼音若出现漏打、错打或相邻字母打反，最多一次编辑的范围内会给出
   纠正候选；纠错候选读音前显示「⇄」（字母打反）或「→」（漏打/错打）。英文词典里
   已有的英文单词不会被中文纠错误抢。
-- 语音输入：长按空格开始语音，单击空格仍然是空格（中文、英文模式相同）。默认只内置
-  SenseVoice 多语言中模型（sherpa-onnx 运行时，中文/English/日本語/한국어 共用一个 int8 模型），不调用
+- 语音输入：长按空格开始语音，单击空格仍然是空格（中文、英文模式相同）。默认使用 X-ASR 中英流式模型，SenseVoice 多语言中模型是可选下载包（sherpa-onnx 运行时，中文/English/日本語/한국어 共用一个 int8 模型），不调用
   Android 系统语音服务；中档的俄/法/德/西使用轻量 Vosk 模型，小/大 Vosk 模型及其他语种模型在「语音与翻译模型」里按需下载。录音会先在本机做自动音量增益与限幅，小声音会被放大后再交给模型；低于说话电平的静音录音不送识别，避免不说话时模型凭空输出 “yeah okay” 这类内容；
-  识别语言可选跟随键盘、中文、English、自动（中/英）及韩/日/俄/法/德/西，模型档位可选小/中/大（中模型：中/英/日/韩用内置 SenseVoice，俄/法/德/西用中档轻量 Vosk；韩语暂无大模型）。语音面板显示「松手结束」、
+  识别语言可选跟随键盘、中文、English、自动（中/英）及韩/日/俄/法/德/西，模型档位可选小/中/大（中模型：中/英/日/韩用下载的 SenseVoice，俄/法/德/西用中档轻量 Vosk；韩语暂无大模型）。语音面板显示「松手结束」、
   取消/翻译/换行三个选项和波形；按住并滑到某个选项后松手执行对应动作，在其他位置松手则
   直接提交识别结果。语音翻译会把识别文字放进翻译面板，选目标语言后再翻译；语音「换行」
   会在识别文字后追加换行。语音面板高度现在只占键盘区域，不再撑满 IME 窗口把输入框顶掉；
@@ -194,8 +195,8 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 
 ### 拼音与九键
 
-`tools/gen_dict.py` 从 jieba 词频词典取全部 11,580 个 CJK 单字和 118658 个
-2–8 字词（jieba 词频 ≥ 15 的上限 80000 条，再补口语短语和常用词，并用 THUOCL 9 个领域词表中文档频率 ≥ 20 的词条系统补充；另补新华字典 3 万余条成语和 5 万余条 3–8 字词语），用 pypinyin 生成（`TONE_OVERRIDES` 修正常见多音字/轻声词）
+`tools/gen_dict.py` 从 jieba 词频词典取全部 11,580 个 CJK 单字和 2–8 字词：保留历史词表频率不变
+（jieba 词频 ≥ 15 的前 80,000 条、口语短语、THUOCL 9 个领域词表中频率 ≥ 20 的词条、新华字典 3 万余条成语和 5 万余条 3–8 字词语；3.38.0 再补入 THUOCL 地名/诗词表中 DF ≥ 500/200 的高 DF 词条），再补入 jieba 其余频率 ≥ 15 的词、频率 5–14 的 2–4 字常见实词（过滤人名/地名/机构/数字等），以及 `tools/common-extra-words.txt` 中 1,190 个现代常用词，共 194,203 条。用 pypinyin 生成（`TONE_OVERRIDES` 修正常见多音字/轻声词）
 不带声调的拼音，输出两个 gzip TSV：
 
 - `chars.tsv.gz`：每个音节的候选字（主读音优先、按字频排序），
@@ -296,21 +297,23 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
   纠错候选读音前加「⇄」或「→」。`EnglishDictionary.containsWord()` 用于避免把
   英文单词误判成中文拼音错误。当前纠错只覆盖整串单音节/整词的一次编辑，不覆盖长句
   中间任意位置的拼写纠错。
-- 语音：长按空格触发 `KeyboardView` 的长按 → `ImeService.onVoiceStart()`；离线引擎
-  `OfflineSpeech` 用 `sherpa-onnx` 的 `OfflineRecognizer` 和 SenseVoice int8 模型
-  （`assets/sensevoice/model.int8.onnx` + `tokens.txt`）。首次加载时把模型解压到
-  `filesDir/offline_voice/sensevoice-2024-07-17`，用私有 `AudioRecord` 以 16kHz 单声道录音，
+- 语音：长按空格触发 `KeyboardView` 的长按 → `ImeService.onVoiceStart()`；默认引擎
+  `XAsrSpeech` 使用下载的 X-ASR 文件；可选的 `OfflineSpeech` 用 `sherpa-onnx` 的
+  `OfflineRecognizer` 和下载的 SenseVoice int8 模型。模型包安装到
+  `filesDir/model_store/voice/sensevoice-medium`（X-ASR 及标点在 `filesDir/model_store/packs/voice-base`），
+  用私有 `AudioRecord` 以 16kHz 单声道录音，
   先过 `VoiceAudio.normalize()` 自动增益，再创建 `OfflineStream` 交给模型识别。
   没有系统 `SpeechRecognizer` 或系统语音服务调用。按住时滑到「取消/翻译/换行」松手选择，
   其他位置松手直接上屏；翻译动作会选中识别文字并打开本机翻译页，换行动作在识别文字后插入
   换行。录音线程约每 600ms 对累计音频做一次局部解码，通过 `setComposingText` 把阶段性结果
   实时写入宿主输入框，松手后再以最终解码结果定稿；取消或失败时会清掉 composing 文本并恢复
-  原选区。模型选择由 `VoiceSelection` 解析：中档的中/英/日/韩使用内置 SenseVoice，语言提示由
+  原选区。模型选择由 `VoiceSelection` 解析：中档的中/英/日/韩使用下载的 SenseVoice，语言提示由
   `Prefs.voiceRecognitionHint()` 决定（跟随键盘时用当前中/英键盘语言，也可手动中/英/日/韩或自动）；
   中档的俄/法/德/西以及小/大档使用 `VoskSpeech` 和按 `Prefs.voiceLanguageTag()` 选择的已下载 Vosk 模型。
   首次使用时通过 `VoicePermissionActivity` 申请麦克风权限。
-- 离线语音资源：内置模型来自 `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17`，
-  运行时为 sherpa-onnx 2.0.4（Android AAR）。默认内置 SenseVoice 多语言中模型（中/英/日/韩）；
+- 离线语音资源：SenseVoice 模型来自 `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17`，
+  运行时为 sherpa-onnx 2.0.4（Android AAR）。X-ASR、SenseVoice 权重不随 4.0.0 APK 打包，
+  而是在模型管理页按需下载；SenseVoice 覆盖中/英/日/韩；
   中档的俄/法/德/西以及小/大 Vosk 模型由设置页按需下载（`VoskSpeech`，Vosk 0.3.75 + JNA 5.13.0），下载后解压到
   `filesDir/model_store/voice/...`。录音不会上传；语音模型、Java/Kotlin 运行时、
   `libonnxruntime.so`、sherpa JNI、Vosk/JNA 及许可文本随工程打包。
@@ -364,15 +367,15 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 ## 公开仓库 / GitHub
 
 公开仓库只包含源码、资源、脚本和许可文本。`.gitignore` 已排除 `build/`、`dist/`、
-`tmp/`、`ref/`、签名密钥、`.env` 文件，以及约 239MB 的内置 SenseVoice 模型；
-APK 应作为 GitHub Releases 附件发布。发布到 GitHub 前的完整风险清单、签名配置和
+`tmp/`、`ref/`、签名密钥、`.env` 文件和模型权重；4.0.0 起大模型权重不再打进 APK，
+而是作为 Release 页的独立模型包发布。发布到 GitHub 前的完整风险清单、签名配置和
 推送步骤见 [PUBLISHING.md](PUBLISHING.md)。
 
 ## 构建
 
 本工程不依赖 Gradle。`build.sh` 用 Android SDK 的 build-tools 完成：
 
-1. `aapt2 compile/link` 资源和清单（包含 `assets/`）；
+1. `aapt2 compile/link` 资源和清单（只包含底座 assets，大模型权重不打包）；
 2. `javac` 编译 Java 8 兼容源码；
 3. `d8` 生成 dex（包含 sherpa-onnx 和 Kotlin stdlib 的 class）；
 4. 把 arm64 手写 `.so`、`libonnxruntime.so`、`libsherpa-onnx-{c-api,cxx-api,jni}.so`、
@@ -380,19 +383,29 @@ APK 应作为 GitHub Releases 附件发布。发布到 GitHub 前的完整风险
    classpath/d8 还包含 Vosk 0.3.75、JNA 5.13.0 和 ONNX Runtime Android 1.28.0 Java API；
 5. `zipalign` + `apksigner` 签名。
 
-3.36.18 的 APK 约 561MB；SenseVoice int8 模型原始约 229MB，APK 中压缩后约 160MB。首次使用
-语音时，应用把模型解压到私有目录再加载；小/大 Vosk 模型和离线翻译模型不随 APK 打包，由用户
-在设置页按需下载。语音模型只在内存中保留一份，切换语言/档位会重建识别器。
+4.0.0 的底座 APK 约 67MB，保留全部 native 运行时、词典、Handwritten、4M、ochwpro 和
+fastText lid；可以直接离线打字。大模型改为独立下载包：语音基础包（X-ASR + FireRedPunc +
+ct-punc）258,714,902 字节（约 259MB），SenseVoice 包 160,308,527 字节（约 160MB）。
+首次打开应用会推荐下载语音基础包，不下载也能用键盘；语音键在包未下载时会打开模型管理页。
+小/大 Vosk 模型和离线翻译模型一直按需下载。语音模型只在内存中保留一份，切换语言/档位会重建识别器。
 
-公开仓库不包含 3.36.18 新增的大模型权重（SenseVoice、X-ASR、FireRedPunc、ct-punc、MacBERT、fastText lid176、chinese-ime-lm 4M、ochwpro），也不包含签名密钥。它们都在 Release APK 里。第一次从源码构建前，先下载 Release 页的 `qingyu-ime-3.36.18.apk` 放到工程根目录，把其中 assets 提取到工程（SenseVoice 也可以单独运行 `python3 tools/fetch_sensevoice.py` 下载，约 163MB 归档/239MB 模型）：
+公开仓库不包含大模型权重（SenseVoice、X-ASR、FireRedPunc、ct-punc、MacBERT），也不包含签名密钥。4.0.0 起大模型不再打进 APK，而是作为 Release 独立模型包提供；源码构建和生成模型包前，可以先从 `qingyu-ime-3.36.18.apk`（最后一个包含全部模型权重的公开完整 APK）提取权重，或把 4.0.0 模型包解压到对应 `assets/` 目录。下面先以 3.36.18 完整 APK 为例提取权重，避免覆盖源码里已更新的词库（SenseVoice 也可以单独运行 `python3 tools/fetch_sensevoice.py` 下载，约 163MB 归档/239MB 模型）：
 
 ```bash
-unzip -o qingyu-ime-3.36.18.apk 'assets/*' -d app/src/main/
+APK=qingyu-ime-3.36.18.apk
+unzip -o "$APK" \
+  'assets/xasr/*.onnx' 'assets/firered/*.onnx' \
+  'assets/punc/*.onnx' 'assets/lid/*.onnx' 'assets/sensevoice/*.onnx' \
+  'assets/ime-lm-4m.onnx' 'assets/ochwpro.onnx' \
+  -d app/src/main/
 mkdir -p ~/.config/qingyu
 cp signing.env.example ~/.config/qingyu/signing.env
 chmod 600 ~/.config/qingyu/signing.env  # 编辑该文件，填真实 keystore 路径和口令
-./build.sh                              # 产物：dist/qingyu-ime-3.36.18.apk
+python3 tools/build_model_packs.py      # 产物：dist/qingyu-ime-4.0.0-voice-base.zip、...-sensevoice.zip
+./build.sh                              # 产物：dist/qingyu-ime-4.0.0.apk
 ```
+
+发布 4.0.0 时，APK 和两个模型包都要作为同一个 GitHub Release 的附件上传；只上传 APK 会导致语音包下载 404。
 
 没有发布密钥时，可以先生成一个放在仓库外的 keystore（`keytool` 会交互式询问口令）：
 
@@ -433,7 +446,7 @@ javac -encoding UTF-8 -d build/host \
   tools/NextCharCheck.java tools/ZhConvertCheck.java \
   app/src/main/java/com/local/qingyuime/model/OfflineModel.java \
   app/src/main/java/com/local/qingyuime/model/ModelCatalog.java \
-  tools/VoiceMediumCheck.java \
+  tools/VoiceMediumCheck.java tools/ModelPackCheck.java \
   app/src/main/java/com/local/qingyuime/ime/EmailSuffixes.java \
   app/src/main/java/com/local/qingyuime/ime/WubiEngine.java \
   app/src/main/java/com/local/qingyuime/ime/ArithmeticEvaluator.java \
@@ -448,6 +461,7 @@ java -cp build/host VoiceCommaCheck
 java -cp build/host NextCharCheck
 java -cp build/host ZhConvertCheck
 java -cp build/host VoiceMediumCheck
+java -cp build/host ModelPackCheck
 java -cp build/host EmailSuffixCheck
 java -cp build/host WubiCheck
 java -cp build/host CalculatorCheck
@@ -478,7 +492,7 @@ java -cp build/host CalculatorCheck
 `tools/ZhConvertCheck.java` 验证 OpenCC 简繁词典：简体↔繁体短语转换（如「软件」「鼠标」
 「一目了然」）和繁简自动判断。
 
-`tools/VoiceMediumCheck.java` 验证中模型语种解析：日语/韩语使用内置 SenseVoice，
+`tools/VoiceMediumCheck.java` 验证中模型语种解析：日语/韩语使用 SenseVoice，
 俄/法/德/西使用模型管理中可见的 Vosk 轻量中档模型。
 
 `tools/EmailSuffixCheck.java` 验证邮箱后缀默认顺序包含 QQ 邮箱和 Gmail，并验证选择次数
@@ -505,24 +519,24 @@ java -cp build/host CalculatorCheck
 
 ## 安装与启用
 
-1. 安装 `dist/qingyu-ime-3.36.18.apk`。
+1. 安装 `dist/qingyu-ime-4.0.0.apk`。
 2. 打开「轻语输入法」，点「启用轻语输入法」，在系统列表勾选；
-3. 返回点「选择当前输入法」，选中「轻语输入法」；
-4. 在设置页下方的测试输入框里测试。
+3. 首次打开会询问是否下载约 259MB 的「语音基础包」：可以下载语音/标点模型，也可以点「稍后再说」直接用键盘离线打字；
+4. 返回点「选择当前输入法」，选中「轻语输入法」；
+5. 在设置页下方的测试输入框里测试；未下载语音基础包时按语音键会打开「语音与翻译模型」页下载。
 
 也可以在系统设置 → 输入法里启用和切换。键盘底部功能键设为「切换输入模式」
 时会在 26键拼音、九键、手写之间循环，不再打开系统输入法选择器；启用和选择系统输入法请用设置页。
 
 ## 隐私
 
-- 清单声明了 `INTERNET` 和 `RECORD_AUDIO` 权限：`INTERNET` 只用于主动下载语音/翻译模型
-  （hf-mirror / alphacephei / Hugging Face），`RECORD_AUDIO` 只用于长按空格的离线语音输入；
-  拼音词库、手写模型和内置 SenseVoice 语音模型都在 APK 内。
+- 清单声明了 `INTERNET` 和 `RECORD_AUDIO` 权限：`INTERNET` 只用于主动下载模型（语音基础包、
+  SenseVoice、Vosk、翻译模型；默认从 GitHub Release，或开发者设置中指定的镜像下载），
+  `RECORD_AUDIO` 只用于长按空格的离线语音输入；拼音词库、手写模型、4M 候选重排、ochwpro
+  和 fastText 语种识别在 APK 内，语音基础包、SenseVoice 下载后保存在应用私有目录。
 - 翻译模型默认不安装；下载后本机离线运行，当前输入框文字或选中文字不会发送到服务器。
   翻译只读取当前输入框内的文字，不读取其他应用的整屏画面；查词/输入/个性化词频不会上传。
-- 语音输入使用内置 SenseVoice 多语言中模型（中/英/日/韩；可选 Vosk 小/大模型及中档的俄/法/德/西轻量模型）：首次使用时把约 229MB
-  模型解压到应用私有目录，录音先做本机自动增益，再由本机模型识别；不调用系统语音服务，
-  也不上传录音。语音面板的「翻译」只把文字交给本机离线翻译面板，模型未下载时只提示下载。
+- 语音输入默认使用下载的 X-ASR 中英流式模型；可选 SenseVoice 多语言模型（中/英/日/韩）及 Vosk 小/大模型、中档的俄/法/德/西轻量模型。录音先做本机自动增益，再由本机模型识别；不调用系统语音服务，也不上传录音。语音面板的「翻译」只把文字交给本机离线翻译面板，模型未下载时只提示下载。
 - 剪贴板历史只保存在内存，不写数据库，服务销毁即清空。
 - 个性化词频保存在本机 SharedPreferences（QingYu 自己的偏好文件），不联网。
   自动联想的「前字→后字」频率也单独保存在本机，不写入任何远程服务。
@@ -538,17 +552,15 @@ java -cp build/host CalculatorCheck
   `EXTRA_PHRASES`，多音字/轻声词读音在 `TONE_OVERRIDES` 中覆盖（如文曲星 wén qǔ xīng、重置 chóng zhì）。单字来自 jieba 的 11,580 个 CJK 单字，不含 CJK 扩展区全部生僻字。
 - 中文拼写纠错当前只覆盖“整串拼音是单个音节或整词、且相差一次编辑”的情形
   （交换、漏字、错字、多字）；长句中间的拼写错误不会自动纠正。
-- 离线语音默认内置 SenseVoice 多语言中模型（中/英/日/韩），模型约 229MB；首次语音使用前会解压并加载，
-  期间长按会提示稍后再试。识别在本机 CPU 上运行，语速/延迟取决于手机性能；中模型的中/英/日/韩使用内置 SenseVoice，俄/法/德/西使用需下载的轻量 Vosk 模型。自动音量增益会把很小的声音放大，但环境
+- 离线语音的语音基础包（X-ASR + FireRedPunc + ct-punc，下载约 259MB）和可选的 SenseVoice 多语言模型（中/英/日/韩，下载约 160MB）需要先下载；语音模型首次使用前需要准备/加载，期间长按会提示稍后再试。识别在本机 CPU 上运行，语速/延迟取决于手机性能；中模型的中/英/日/韩使用下载的 SenseVoice，俄/法/德/西使用需下载的轻量 Vosk 模型。自动音量增益会把很小的声音放大，但环境
   噪音很大或几乎没有说话时，识别效果仍会下降。语音实时预览会边录边用当前累计音频
   重新解码，因此松手前看到的是阶段性结果，松手后的最终结果可能修正它。语音面板的「翻译」
   会先上屏语音并打开翻译页，由用户再选目标语言；「换行」会在识别文字后追加换行。
-- 3.36.18 安装包约 561MB（SenseVoice 模型在 APK 内压缩）；首次使用语音时还会在应用私有
-  目录占用约 229MB 解压空间。小/大 Vosk 模型（约 40MB–2GB/个）和翻译插件（约 113–227MB/个）
+- 4.0.0 底座 APK 约 67MB；语音基础包下载约 259MB，解压后的模型文件约 348MB；SenseVoice 下载约 160MB，解压后约 240MB。未下载语音基础包时语音键会打开模型管理页，键盘打字不受影响。模型包下载中请保持本应用在前台，当前没有断点续传；下载失败可以重试。小/大 Vosk 模型（约 40MB–2GB/个）和翻译插件（约 113–227MB/个）
   需额外下载；大模型占用大量内存，低配设备可能加载很慢或失败。
 - 四个功能槽位都可单独配置；光标滑动区固定在 2、3 号键之间，不参与功能选择；
   光标滑动依赖宿主输入框响应左右方向键，个别自定义输入框可能不移动。
-- 3.36.18 的键盘高度实时预览、竖屏/横屏独立高度、候选栏输入时显示、简繁转换，以及语音模型下载/切换、Vosk 小/大模型、离线翻译模型下载与多语种翻译尚未完成本轮真机验收。
+- 4.0.0 的键盘高度实时预览、竖屏/横屏独立高度、候选栏输入时显示、简繁转换，以及语音模型下载/切换、Vosk 小/大模型、离线翻译模型下载与多语种翻译尚未完成本轮真机验收。
 - 为避免候选栏遮挡应用内文本框，候选栏显隐仍会改变输入法窗口高度；在部分应用中输入时输入框可能仍有轻微跳动。
 - 翻译离线模型必须先在设置里下载；中英互译模型双向约 227MB，其他双向语种插件约 205–227MB；韩语目前只有韩→English 单向插件（约 114MB）。
   非 English 语种之间的翻译会经 English 中转，需要先下载两个插件；首次加载模型和长文本
@@ -558,9 +570,9 @@ java -cp build/host CalculatorCheck
 - 九键拼音只使用 2–9；0 键直接插入数字 0，@# 键直接插入 @（重输清空当前拼音缓冲）。
 - 模型测试：设置→开发者模式（位于设置页最上方）提供三个选项：
   1. 手写模型测试：ochwpro（`assets/ochwpro.onnx`）与 Handwritten（`assets/mbv2_aug.int8.ncnn.*`）；
-  2. 语音模型测试：SenseVoice 与 X-ASR（`assets/xasr/`）；
+  2. 语音模型测试：SenseVoice 与 X-ASR（需要先下载对应模型包）；
   3. 候选重排模型（4M，实验）：chinese-ime-lm 4M（`assets/ime-lm-4m.onnx` + `ime-lm-vocab.json`）。
-  所有模型都已随 APK 打包；默认 Handwritten + X-ASR + 4M 开，三项都可以在开发者模式中修改。手写/语音切换后立即生效，4M 开关打开后后台加载，加载完成后下一轮候选更新开始重排。
+  底座小模型随 APK 打包，语音基础包和 SenseVoice 按需下载；默认 Handwritten + X-ASR + 4M 开，三项都可以在开发者模式中修改。手写/语音切换后立即生效，4M 开关打开后后台加载，加载完成后下一轮候选更新开始重排。
 - 尚未做更多输入法皮肤、按键音效开关和横屏/平板布局。
 
 ## 第三方
@@ -573,7 +585,7 @@ java -cp build/host CalculatorCheck
 - NCNN（BSD-3-Clause）：旧 `libhccr_jni.so` 内嵌的推理引擎；
 - sherpa-onnx 2.0.4（Apache-2.0）：离线语音运行时；
 - Kotlin stdlib 1.9.24（Apache-2.0）：sherpa-onnx Kotlin API 运行时；
-- SenseVoice Small（MIT，FunASR/SenseVoice）：内置中/英/日/韩离线语音模型；
+- SenseVoice Small（MIT，FunASR/SenseVoice）：提供中/英/日/韩离线语音模型；
 - X-ASR（Apache-2.0）：默认的 X-ASR-zh-en 480ms 流式中英语音模型；
 - fastText lid.176（CC-BY-SA 3.0，OpenVoiceOS ONNX 导出）：翻译页自动源语言检测；
 - chinese-ime-lm 4M（权重 Apache-2.0）：可选的整句候选重排模型，训练仓库 GPL-3.0，权重单独授权；
@@ -608,4 +620,4 @@ java -cp build/host CalculatorCheck
 
 ---
 
-版本：3.36.18
+版本：4.0.0

@@ -14,14 +14,14 @@
 - **本地私有材料不入库**：`ref/`（第三方参考源码/参考 APK）、`tmp/`（测试模型、
   截图、日志和临时文件）全部忽略。它们不是本工程产品的一部分，许可和隐私状态
   也需要单独确认。
-- **超大的内置模型不入库**：SenseVoice int8 模型约 239 MB，GitHub 普通 Git 会
+- **超大的模型不入库**：SenseVoice int8 模型约 239 MB，GitHub 普通 Git 会
   拒绝超过 100 MB 的文件。模型路径已从 Git 忽略，并提供
   `tools/fetch_sensevoice.py` 按上游归档和模型 SHA-256 校验后下载。
-  如有需要也可以改用 Git LFS，但 Release APK + 下载脚本更适合普通使用者。
-- **3.36.18 新增模型权重也不入库**：X-ASR、FireRedPunc、ct-punc、MacBERT、
-  fastText lid176、chinese-ime-lm 4M 和 ochwpro 的 `.onnx` 权重已加入
-  `.gitignore`，只随 GitHub Release APK 发布；从源码构建时按 README 从
-  Release APK 的 `assets/` 提取即可。
+  如有需要也可以改用 Git LFS，但 Release 模型包 + 下载脚本更适合普通使用者。
+- **4.0.0 起大模型不随 APK 打包**：X-ASR、FireRedPunc、ct-punc、SenseVoice
+  等权重改为作为 GitHub Release 的独立模型包（`qingyu-ime-4.0.0-voice-base.zip`、
+  `qingyu-ime-4.0.0-sensevoice.zip`）发布；APK 只带底座小模型。源码构建和生成
+  模型包时按 README 提取权重，不要把这些权重提交进 Git。
 - **补充 NCNN 许可**：手写 JNI 内嵌了 NCNN；它使用 BSD-3-Clause，并包含
   zlib / BSD-2 / BSD-3 组件。许可原文已放入
   `app/src/main/assets/licenses/NCNN-BSD-3-Clause.txt`，第三方声明已更新。
@@ -72,15 +72,18 @@ git push -u origin main
 首次构建前：
 
 ```bash
+# 大模型权重按 README 从最后一个完整 APK（3.36.18）提取到 app/src/main/assets/
 python3 tools/fetch_sensevoice.py
 mkdir -p ~/.config/qingyu
 cp signing.env.example ~/.config/qingyu/signing.env
 # 编辑该文件，填入仓库外的 keystore 路径和口令
+python3 tools/build_model_packs.py      # 需要大模型权重；生成两个 release 模型包
 ./build.sh
 ```
 
-然后到 GitHub 仓库的 **Releases** 页面新建版本，上传 `dist/` 下签名 APK 作为
-发布附件；不要把 APK 提交进 Git。若只测试功能、没有发布密钥，可用
+然后到 GitHub 仓库的 **Releases** 页面新建版本，把 `dist/` 下签名 APK 和两个模型包
+（voice-base、sensevoice）放到同一个 Release 附件；不要把 APK 或模型包提交进 Git。
+若只测试功能、没有发布密钥，可用
 `QINGYU_UNSIGNED=1 ./build.sh` 生成未签名 APK。
 
 ## 如果曾误提交秘密

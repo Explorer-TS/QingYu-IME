@@ -21,7 +21,7 @@ signing.env
 .env
 .env.*
 
-# Large bundled model weights (distributed in the release APK; not in git)
+# Large model weights (distributed as release model packs; not in git or the base APK)
 app/src/main/assets/sensevoice/*.onnx
 app/src/main/assets/xasr/*.onnx
 app/src/main/assets/firered/*.onnx

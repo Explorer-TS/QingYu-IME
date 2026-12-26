@@ -12,7 +12,10 @@ if [ -f "$HOME/.config/qingyu/signing.env" ]; then
   set +a
 fi
 
-VERSION=3.36.18
+# 4.0.0: X-ASR/SenseVoice/FireRedPunc/ct-punc/MacBERT are distributed as
+# downloadable model packs (tools/build_model_packs.py). Only base assets go
+# into the APK; the native runtimes and small models stay embedded.
+VERSION=4.0.0
 OUT=dist/qingyu-ime-${VERSION}.apk
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 BT="${QINGYU_BUILD_TOOLS:-$SDK_ROOT/build-tools/34.0.0}"
@@ -27,11 +30,17 @@ else
   q() { "$QEMU" -L "$XROOT" "$@"; }
 fi
 
-if [ ! -f app/src/main/assets/sensevoice/model.int8.onnx ]; then
-  echo "Missing app/src/main/assets/sensevoice/model.int8.onnx" >&2
-  echo "Run: python3 tools/fetch_sensevoice.py" >&2
-  exit 1
-fi
+for required in \
+    app/src/main/assets/ime-lm-4m.onnx \
+    app/src/main/assets/ochwpro.onnx \
+    app/src/main/assets/mbv2_aug.int8.ncnn.bin \
+    app/src/main/assets/lid/lid176.int8.onnx; do
+  if [ ! -f "$required" ]; then
+    echo "Missing required base asset: $required" >&2
+    echo "See README.md for extracting model weights from the last full release APK." >&2
+    exit 1
+  fi
+done
 
 SIGN=1
 if [ "${QINGYU_UNSIGNED:-0}" = "1" ]; then
@@ -54,8 +63,15 @@ else
   fi
 fi
 
-rm -rf build/classes build/dex build/stage build/base.apk build/aligned.apk build/res.zip build/sources.txt
+rm -rf build/classes build/dex build/stage build/assets-lite build/base.apk build/aligned.apk build/res.zip build/sources.txt
 mkdir -p build/classes build/dex build/stage dist
+mkdir -p build/assets-lite
+for item in app/src/main/assets/*; do
+  case "$(basename "$item")" in
+    xasr|firered|punc|sensevoice|csc) continue ;;
+  esac
+  cp -a "$item" build/assets-lite/
+done
 
 echo '[0/7] verify ONNX Runtime symbol hashes'
 python3 tools/fix_ort_symbol_hashes.py --check
@@ -66,7 +82,7 @@ q "$BT/aapt2" compile --dir app/src/main/res -o build/res.zip
 echo '[2/7] aapt2 link'
 q "$BT/aapt2" link -o build/base.apk -I "$AJAR" \
   --manifest app/src/main/AndroidManifest.xml \
-  -A app/src/main/assets -0 zip -R build/res.zip --auto-add-overlay
+  -A build/assets-lite -0 zip -R build/res.zip --auto-add-overlay
 
 echo '[3/7] javac'
 find app/src/main/java -name '*.java' | sort > build/sources.txt

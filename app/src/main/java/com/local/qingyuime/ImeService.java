@@ -461,6 +461,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
             view.clearHandwriting();
         }
         applyAppearance();
+        ensureVoicePunctuationInit();
         refreshClipboardSuggestionOnOpen();
     }
 
@@ -3465,6 +3466,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     }
 
     private void ensureVoicePunctuationInit() {
+        if (!ModelStore.isInstalled(this, ModelCatalog.voiceBase())) return;
         if (voicePunctuationInitStarted) return;
         voicePunctuationInitStarted = true;
         if (voicePunctuationExecutor == null) return;
@@ -3942,12 +3944,19 @@ public final class ImeService extends InputMethodService implements InputCallbac
         startActivity(intent);
     }
 
+    private void openModelManager() {
+        Intent intent = new Intent(this, ModelManagerActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        startActivity(intent);
+    }
+
     // ------------------------------------------------------------------
-    // hold-space voice input (bundled offline SenseVoice model)
+    // hold-space voice input (downloaded SenseVoice/X-ASR model packs)
     // ------------------------------------------------------------------
 
     private void preloadOfflineSpeech() {
         if (Prefs.VOICE_ENGINE_XASR.equals(Prefs.getVoiceEngine(this))) {
+            if (!ModelStore.isInstalled(this, ModelCatalog.voiceBase())) return;
             if (xAsrSpeech != null) xAsrSpeech.preload();
             return;
         }
@@ -3977,12 +3986,20 @@ public final class ImeService extends InputMethodService implements InputCallbac
             startActivity(intent);
             return;
         }
+        if (!ModelStore.isInstalled(this, ModelCatalog.voiceBase())) {
+            toast("请先下载语音基础包");
+            openModelManager();
+            return;
+        }
+        ensureVoicePunctuationInit();
+        preloadOfflineSpeech();
         final boolean useXAsr = Prefs.VOICE_ENGINE_XASR.equals(
                 Prefs.getVoiceEngine(this));
         VoiceSelection selection = useXAsr ? null
                 : VoiceSelection.resolve(this, englishMode);
         if (!useXAsr && selection.error != null) {
             toast(selection.error);
+            if (selection.error.startsWith("请先")) openModelManager();
             return;
         }
         if (useXAsr) {

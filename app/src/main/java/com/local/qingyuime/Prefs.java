@@ -55,6 +55,10 @@ public final class Prefs {
     public static final String KEY_VOICE_AUTO_PUNCTUATION = "voice_auto_punctuation";
     private static final String KEY_VOICE_AUTO_PUNCTUATION_MIGRATED =
             "voice_auto_punctuation_default_off_migrated";
+    public static final String KEY_MODEL_PACK_BASE_URL = "model_pack_base_url";
+    public static final String DEFAULT_MODEL_PACK_BASE_URL =
+            "https://github.com/Explorer-TS/QingYu-IME/releases/download/v4.0.0/";
+    private static final String KEY_VOICE_PACK_PROMPT_SHOWN = "voice_pack_prompt_shown";
 
     public static final String[] VOICE_LANGUAGES = {
             "跟随键盘", "中文", "English", "自动（中/英）",
@@ -384,6 +388,38 @@ public final class Prefs {
 
     public static boolean isImeLmEnabled(Context context) {
         return shared(context).getBoolean(KEY_IME_LM_ENABLED, true);
+    }
+
+    /**
+     * Base URL for downloadable core model packs. A developer/mirror override
+     * is kept in preferences so one APK can use GitHub or a local mirror.
+     */
+    public static String getModelPackBaseUrl(Context context) {
+        String value = shared(context).getString(KEY_MODEL_PACK_BASE_URL,
+                DEFAULT_MODEL_PACK_BASE_URL);
+        if (value == null || value.trim().isEmpty()) {
+            return DEFAULT_MODEL_PACK_BASE_URL;
+        }
+        value = value.trim();
+        return value.endsWith("/") ? value : value + "/";
+    }
+
+    public static void setModelPackBaseUrl(Context context, String url) {
+        if (url == null || url.trim().isEmpty()) {
+            shared(context).edit().remove(KEY_MODEL_PACK_BASE_URL).apply();
+            return;
+        }
+        String value = url.trim();
+        if (!value.endsWith("/")) value += "/";
+        shared(context).edit().putString(KEY_MODEL_PACK_BASE_URL, value).apply();
+    }
+
+    public static boolean isVoicePackPromptShown(Context context) {
+        return shared(context).getBoolean(KEY_VOICE_PACK_PROMPT_SHOWN, false);
+    }
+
+    public static void setVoicePackPromptShown(Context context, boolean shown) {
+        shared(context).edit().putBoolean(KEY_VOICE_PACK_PROMPT_SHOWN, shown).apply();
     }
 
     public static void setImeLmEnabled(Context context, boolean enabled) {

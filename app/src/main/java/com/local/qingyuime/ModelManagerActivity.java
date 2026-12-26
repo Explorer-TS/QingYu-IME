@@ -29,6 +29,7 @@ import java.util.Map;
 /** Settings sub-page listing optional voice and translation models. */
 public final class ModelManagerActivity extends Activity implements ModelDownloadManager.Listener {
     private static final String GROUP_DOWNLOADED = "downloaded";
+    private static final String GROUP_CORE = "core";
     private static final String GROUP_LARGE = "large";
     private static final String GROUP_MEDIUM = "medium";
     private static final String GROUP_SMALL = "small";
@@ -112,13 +113,16 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         root.addView(title);
 
         TextView intro = new TextView(this);
-        intro.setText("点击分类标题可以折叠或展开。下载完成的模型会自动移到最上面的「已下载」，删除后会回到原分类。默认安装内置 SenseVoice 多语言中模型（中文/English/日本語/한국어）和简繁转换词典，其他模型都按需下载到本机应用私有目录。");
+        intro.setText("点击分类标题可以折叠或展开。下载完成的模型会自动移到最上面的「已下载」，删除后会回到原分类。默认语音 X-ASR 和语音标点需要先下载「语音基础包」；SenseVoice 多语言中模型、Vosk 和翻译模型都按需下载到本机应用私有目录；简繁转换词典已经内置。");
         intro.setTextSize(12f);
         intro.setTextColor(p.subText);
         intro.setLineSpacing(dp(1), 1.12f);
         intro.setPadding(0, dp(6), 0, dp(10));
         root.addView(intro);
 
+        createGroup(root, GROUP_CORE, "语音基础包",
+                "默认语音输入需要下载语音基础包（X-ASR + FireRedPunc + ct-punc，约 259MB）。不下载也可以离线打字；下载完成后语音与标点可用。",
+                true);
         createGroup(root, GROUP_DOWNLOADED, "已下载",
                 "已经下载完成的模型集中在这里；点“删除”会把它移回对应分类。",
                 true);
@@ -126,7 +130,7 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
                 "服务器级大模型，约 1–2GB；加载慢、占用大量内存，设备性能不足时请使用中小模型。",
                 false);
         createGroup(root, GROUP_MEDIUM, "中模型",
-                "SenseVoice 多语言中模型随安装包内置（中文/English/日本語/한국어）；俄/法/德/西中档使用轻量 Vosk 模型，需在此下载。语音档位选“中模型”时使用。",
+                "SenseVoice 多语言中模型可选下载（中文/English/日本語/한국어）；俄/法/德/西中档使用轻量 Vosk 模型，需在此下载。语音档位选“中模型”时使用。",
                 false);
         createGroup(root, GROUP_SMALL, "小模型",
                 "Vosk 小模型，按语种分别下载；在上一页把语音模型档位选为“小模型”并使用对应语言。",
@@ -135,6 +139,7 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
                 "本机离线翻译；简繁转换已经内置，无需下载。其他翻译模型在首次翻译时如果未安装会提示下载；非 English 语种之间会自动经 English 中转，可能需要下载两个插件。한국어 目前只提供 →English 单向插件。",
                 false);
 
+        for (OfflineModel m : ModelCatalog.packModels()) createRow(m);
         for (OfflineModel m : ModelCatalog.voiceModels()) createRow(m);
         for (OfflineModel m : ModelCatalog.translationModels()) createRow(m);
         rebuildGroupContents();
@@ -278,6 +283,7 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
     }
 
     private String groupKeyFor(OfflineModel model) {
+        if (model.kind == OfflineModel.Kind.PACK) return GROUP_CORE;
         if (model.kind == OfflineModel.Kind.TRANSLATION) return GROUP_TRANSLATION;
         if (model.tier == OfflineModel.Tier.LARGE) return GROUP_LARGE;
         if (model.tier == OfflineModel.Tier.SMALL) return GROUP_SMALL;
@@ -313,15 +319,13 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
             int count = 0;
             Integer value = counts.get(group.key);
             if (value != null) count = value;
-            if (group.key.equals(GROUP_MEDIUM)) {
-                group.count.setText("1（内置）");
-            } else {
-                group.count.setText(count + " 项");
-            }
+            group.count.setText(count + " 项");
             if (count == 0) {
                 TextView empty = new TextView(this);
                 empty.setText(group.key.equals(GROUP_DOWNLOADED)
                         ? "暂无已下载模型，下载完成后会出现在这里。"
+                        : group.key.equals(GROUP_CORE)
+                        ? "语音基础包已下载。"
                         : "该分类下的模型已全部下载。");
                 empty.setTextSize(11.5f);
                 empty.setTextColor(p.hintText);

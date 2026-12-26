@@ -17,12 +17,11 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OfflineRecognizerResult;
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineStream;
+import com.local.qingyuime.model.ModelCatalog;
+import com.local.qingyuime.model.ModelStore;
 
-import java.io.BufferedOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -37,10 +36,8 @@ public final class OfflineSpeech {
     private static final String TAG = "QingYuOfflineSpeech";
     private static final int SAMPLE_RATE = 16000;
     private static final int READ_SAMPLES = 1600; // 100 ms
-    private static final String MODEL_ASSET_DIR = "sensevoice";
     private static final String MODEL_NAME = "model.int8.onnx";
     private static final String TOKENS_NAME = "tokens.txt";
-    private static final String MODEL_DIR_NAME = "sensevoice-2024-07-17";
     private static final long MODEL_MIN_BYTES = 200_000_000L;
     private static final long TOKENS_MIN_BYTES = 100_000L;
 
@@ -436,41 +433,14 @@ public final class OfflineSpeech {
     }
 
     private File ensureModelFiles() throws IOException {
-        File dir = new File(context.getFilesDir(),
-                "offline_voice" + File.separator + MODEL_DIR_NAME);
+        File dir = ModelStore.voiceDir(context, ModelCatalog.voiceMedium());
         File model = new File(dir, MODEL_NAME);
         File tokens = new File(dir, TOKENS_NAME);
         if (model.isFile() && model.length() >= MODEL_MIN_BYTES
                 && tokens.isFile() && tokens.length() >= TOKENS_MIN_BYTES) {
             return dir;
         }
-        if (!dir.mkdirs() && !dir.isDirectory()) {
-            throw new IOException("无法创建离线语音目录");
-        }
-        if (!(model.isFile() && model.length() >= MODEL_MIN_BYTES)) {
-            copyAsset(MODEL_ASSET_DIR + "/" + MODEL_NAME, model);
-        }
-        if (!(tokens.isFile() && tokens.length() >= TOKENS_MIN_BYTES)) {
-            copyAsset(MODEL_ASSET_DIR + "/" + TOKENS_NAME, tokens);
-        }
-        return dir;
-    }
-
-    private void copyAsset(String asset, File dest) throws IOException {
-        File tmp = new File(dest.getParentFile(), dest.getName() + ".part");
-        try (InputStream in = context.getAssets().open(asset);
-             BufferedOutputStream out = new BufferedOutputStream(
-                     new FileOutputStream(tmp), 65536)) {
-            byte[] buffer = new byte[65536];
-            int n;
-            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
-        }
-        if (dest.exists() && !dest.delete()) {
-            throw new IOException("无法覆盖语音模型");
-        }
-        if (!tmp.renameTo(dest)) {
-            throw new IOException("无法保存语音模型");
-        }
+        throw new IOException("SenseVoice 模型未下载");
     }
 
     private static void safeRelease(OfflineRecognizer recognizer) {

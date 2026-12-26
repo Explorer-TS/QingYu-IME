@@ -35,14 +35,26 @@ public final class VoiceSelection {
         if (tier == OfflineModel.Tier.MEDIUM) {
             int languageIndex = Prefs.getVoiceLanguageIndex(context);
             if (languageIndex <= 3) {
-                return new VoiceSelection(tier, ModelCatalog.voiceMedium(), "",
+                OfflineModel senseVoice = ModelCatalog.voiceMedium();
+                if (senseVoice == null || !ModelStore.isInstalled(context, senseVoice)) {
+                    return new VoiceSelection(tier, senseVoice, "",
+                            Prefs.voiceRecognitionHint(context, englishMode), null, true,
+                            "请先在设置 → 语音与翻译模型中下载「SenseVoice 多语言中模型」");
+                }
+                return new VoiceSelection(tier, senseVoice, "",
                         Prefs.voiceRecognitionHint(context, englishMode), null, true, null);
             }
             String language = Prefs.voiceLanguageTag(context, englishMode);
             if ("ja".equals(language) || "ko".equals(language)) {
-                // SenseVoice bundled medium model also recognizes Japanese
-                // and Korean; the language hint keeps recognition focused.
-                return new VoiceSelection(tier, ModelCatalog.voiceMedium(), language,
+                // The downloadable SenseVoice medium model also recognizes
+                // Japanese and Korean; the language hint keeps it focused.
+                OfflineModel senseVoice = ModelCatalog.voiceMedium();
+                if (senseVoice == null || !ModelStore.isInstalled(context, senseVoice)) {
+                    return new VoiceSelection(tier, senseVoice, language,
+                            language, null, true,
+                            "请先在设置 → 语音与翻译模型中下载「SenseVoice 多语言中模型」");
+                }
+                return new VoiceSelection(tier, senseVoice, language,
                         language, null, true, null);
             }
             OfflineModel model = ModelCatalog.voiceModel(language, tier);

@@ -5,6 +5,10 @@ import android.content.Context;
 import com.k2fsa.sherpa.onnx.OfflinePunctuation;
 import com.k2fsa.sherpa.onnx.OfflinePunctuationConfig;
 import com.k2fsa.sherpa.onnx.OfflinePunctuationModelConfig;
+import com.local.qingyuime.model.ModelCatalog;
+import com.local.qingyuime.model.ModelStore;
+
+import java.io.File;
 
 /**
  * CT-Transformer fallback via sherpa-onnx. It is only loaded when FireRedPunc
@@ -15,11 +19,17 @@ public final class FallbackPunctuation implements AutoCloseable {
     private boolean closed;
 
     public FallbackPunctuation(Context context) {
+        File modelFile = new File(
+                ModelStore.modelDir(context, ModelCatalog.voiceBase()),
+                "punc/model.int8.onnx");
+        if (!modelFile.isFile()) {
+            throw new IllegalStateException("ct-punc 模型未下载");
+        }
         OfflinePunctuationModelConfig model = new OfflinePunctuationModelConfig();
-        model.setCtTransformer("punc/model.int8.onnx");
+        model.setCtTransformer(modelFile.getAbsolutePath());
         model.setNumThreads(2);
         OfflinePunctuationConfig config = new OfflinePunctuationConfig(model);
-        punctuation = new OfflinePunctuation(context.getAssets(), config);
+        punctuation = new OfflinePunctuation(null, config);
     }
 
     public String punctuate(String text) {

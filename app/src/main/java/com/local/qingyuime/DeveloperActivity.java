@@ -8,12 +8,17 @@ import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.local.qingyuime.model.ModelCatalog;
+import com.local.qingyuime.model.ModelStore;
 
 /** Small developer-only page for testing selectable engine models. */
 public final class DeveloperActivity extends Activity {
@@ -23,6 +28,7 @@ public final class DeveloperActivity extends Activity {
     private TextView imeLmValue;
     private TextView autoPunctuationValue;
     private TextView voiceDiagValue;
+    private TextView packBaseValue;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -106,11 +112,15 @@ public final class DeveloperActivity extends Activity {
         diagRow.setClickable(true);
         diagRow.setOnClickListener(v -> showVoiceDiagnostics());
         voiceDiagValue = valueAt(card, 4);
+        LinearLayout packBaseRow = addRow(card, "模型包下载源", packBaseLabel());
+        packBaseRow.setClickable(true);
+        packBaseRow.setOnClickListener(v -> chooseModelPackBaseUrl());
+        packBaseValue = valueAt(card, 5);
         root.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView note = new TextView(this);
-        note.setText("手写切换后下一笔生效；语音切换后重新长按空格；4M 候选重排打开后会异步加载。MacBERT 语音上下文纠错暂时停用（会误改正确文字）。“语音自动标点”默认关：关时不做整段/末尾补标点，但每次语音输入仍调用模型判断上一段与当前段衔接处是否加标点；开启时整段补标点照常运行，下一次语音输入仍由边界模型重判上一句末尾的自动标点——不需要就删除，需要则按模型判定替换为逗号等标点并衔接。");
+        note.setText("手写切换后下一笔生效；语音切换后重新长按空格；4M 候选重排打开后会异步加载。默认语音 X-ASR 与标点需要先下载语音基础包，SenseVoice 也需要单独下载；模型包下载源可在本页修改（默认 GitHub Release）。MacBERT 语音上下文纠错暂时停用（会误改正确文字）。“语音自动标点”默认关：关时不做整段/末尾补标点，但每次语音输入仍调用模型判断上一段与当前段衔接处是否加标点；开启时整段补标点照常运行，下一次语音输入仍由边界模型重判上一句末尾的自动标点——不需要就删除，需要则按模型判定替换为逗号等标点并衔接。");
         note.setTextSize(12f);
         note.setTextColor(palette.subText);
         note.setPadding(dp(2), dp(10), dp(2), 0);
@@ -161,7 +171,56 @@ public final class DeveloperActivity extends Activity {
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     Prefs.setVoiceEngine(this, values[which]);
                     if (voiceModelValue != null) voiceModelValue.setText(labels[which]);
+                    if (values[which].equals(Prefs.VOICE_ENGINE_SENSEVOICE)
+                            && !ModelStore.isInstalled(this, ModelCatalog.voiceMedium())) {
+                        toast("SenseVoice 尚未下载，语音时会提示下载");
+                    } else if (values[which].equals(Prefs.VOICE_ENGINE_XASR)
+                            && !ModelStore.isInstalled(this, ModelCatalog.voiceBase())) {
+                        toast("语音基础包尚未下载，语音时会提示下载");
+                    }
                     dialog.dismiss();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private String packBaseLabel() {
+        return Prefs.getModelPackBaseUrl(this).equals(Prefs.DEFAULT_MODEL_PACK_BASE_URL)
+                ? "GitHub 默认" : "自定义";
+    }
+
+    private void updatePackBaseLabel() {
+        if (packBaseValue != null) packBaseValue.setText(packBaseLabel());
+    }
+
+    private void chooseModelPackBaseUrl() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setText(Prefs.getModelPackBaseUrl(this));
+        input.setSelection(input.getText().length());
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(dp(20), dp(8), dp(20), 0);
+        wrap.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle("模型包下载源")
+                .setMessage("语音基础包与 SenseVoice 包会从这个目录下载。默认指向 GitHub Release；国内网络不稳定时可以换成可用的镜像目录。")
+                .setView(wrap)
+                .setPositiveButton("保存", (dialog, which) -> {
+                    String value = input.getText().toString().trim();
+                    if (!value.startsWith("http://") && !value.startsWith("https://")) {
+                        toast("下载源需要以 http:// 或 https:// 开头");
+                        return;
+                    }
+                    Prefs.setModelPackBaseUrl(this, value);
+                    updatePackBaseLabel();
+                    toast("下载源已保存");
+                })
+                .setNeutralButton("恢复默认", (dialog, which) -> {
+                    Prefs.setModelPackBaseUrl(this, "");
+                    updatePackBaseLabel();
+                    toast("已恢复默认下载源");
                 })
                 .setNegativeButton("取消", null)
                 .show();

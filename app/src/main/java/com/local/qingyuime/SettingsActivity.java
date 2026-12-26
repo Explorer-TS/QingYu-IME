@@ -45,6 +45,10 @@ import com.local.qingyuime.ime.ImeView;
 import com.local.qingyuime.ime.Page;
 import com.local.qingyuime.ime.ShiftStateMachine;
 import com.local.qingyuime.ime.UtilityAction;
+import com.local.qingyuime.model.ModelCatalog;
+import com.local.qingyuime.model.ModelDownloadManager;
+import com.local.qingyuime.model.ModelStore;
+import com.local.qingyuime.model.OfflineModel;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -75,6 +79,7 @@ public final class SettingsActivity extends Activity {
     private TextView micValue;
     private TextView customEmailValue;
     private TextView customWordValue;
+    private TextView modelsValue;
     private TextView modeOrderValue;
     private View heightPreviewPanel;
     private ImeView heightPreviewInline;
@@ -309,11 +314,10 @@ public final class SettingsActivity extends Activity {
         addSettingRow(settingsCard, "语音识别语言", voiceValue, this::chooseVoiceLanguage);
         voiceTierValue = valueView();
         addSettingRow(settingsCard, "语音模型档位", voiceTierValue, this::chooseVoiceTier);
-        TextView modelsValue = valueView();
-        modelsValue.setText("下载 / 删除");
+        modelsValue = valueView();
         addSettingRow(settingsCard, "语音与翻译模型", modelsValue, this::openModelManager);
         TextView voiceNote = new TextView(this);
-        voiceNote.setText("长按空格开始语音、松手结束；单击空格仍是空格。默认只内置 SenseVoice 多语言中模型（中文/English/日本語/한국어 共用一个高精度模型，不调用系统语音服务）；中档的 Русский/Français/Deutsch/Español 使用轻量 Vosk 模型，需在「语音与翻译模型」里按需下载；小模型和大模型也按需下载。录音会先自动增益再识别，说话时识别文字会实时显示在输入框；首次使用需允许麦克风权限。");
+        voiceNote.setText("长按空格开始语音、松手结束；单击空格仍是空格。默认语音 X-ASR 和语音标点需要先在「语音与翻译模型」中下载语音基础包（约 259MB，不下载也可一直离线打字）；SenseVoice 多语言模型、Vosk 小/中/大模型和翻译模型都按需下载。录音会先自动增益再识别，说话时识别文字会实时显示在输入框；首次使用需允许麦克风权限。");
         voiceNote.setTextSize(11.5f);
         voiceNote.setTextColor(p.subText);
         voiceNote.setPadding(dp(4), 0, dp(4), dp(8));
@@ -456,7 +460,7 @@ public final class SettingsActivity extends Activity {
 
         TextView footer = new TextView(this);
         String version = appVersionName();
-        footer.setText("轻语输入法\n离线语音、中文纠错、可调四功能键和手写识别都在一个安装包内"
+        footer.setText("轻语输入法\n离线打字、中文纠错、可调四功能键和手写识别都在一个安装包内；语音与标点大模型按需下载"
                 + (version.isEmpty() ? "" : "\n版本 " + version));
         footer.setTextSize(11.5f);
         footer.setTextColor(p.hintText);
@@ -837,6 +841,32 @@ public final class SettingsActivity extends Activity {
         startActivity(new Intent(this, ModelManagerActivity.class));
     }
 
+    private void refreshModelManagerStatus() {
+        if (modelsValue == null) return;
+        OfflineModel base = ModelCatalog.voiceBase();
+        boolean installed = base != null && ModelStore.isInstalled(this, base);
+        modelsValue.setText(installed ? "下载 / 删除" : "语音包未下载");
+    }
+
+    private void maybePromptVoicePack() {
+        if (Prefs.isVoicePackPromptShown(this)) return;
+        OfflineModel base = ModelCatalog.voiceBase();
+        if (base == null || ModelStore.isInstalled(this, base)) {
+            Prefs.setVoicePackPromptShown(this, true);
+            return;
+        }
+        Prefs.setVoicePackPromptShown(this, true);
+        new AlertDialog.Builder(this)
+                .setTitle("下载语音基础包")
+                .setMessage("不下载也可以一直离线打字。默认 X-ASR 语音和语音标点需要额外下载约 259MB 的语音基础包；之后也可以在「语音与翻译模型」里随时下载或删除。")
+                .setPositiveButton("去下载", (dialog, which) -> {
+                    ModelDownloadManager.get(this).download(base);
+                    openModelManager();
+                })
+                .setNegativeButton("稍后再说", null)
+                .show();
+    }
+
     private TextView valueView() {
         TextView tv = new TextView(this);
         tv.setTextColor(p.accent);
@@ -1042,10 +1072,10 @@ public final class SettingsActivity extends Activity {
         addBullet(parent, "智能标点：输入左括号会自动补全并停在中间；在空括号中间按删除会一次删掉一对；已有右括号时再次输入会跳过。");
 
         addSubheading(parent, "四、语音、翻译与模型");
-        addBullet(parent, "语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认内置 X-ASR（480ms 流式，中英标点）；开发者模式可切回 SenseVoice 多语言中模型（中文/English/日本語/한국어）；中档的俄/法/德/西使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。");
+        addBullet(parent, "语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认 X-ASR（480ms 流式，中英标点）需要先下载「语音基础包」（约 259MB）；SenseVoice 多语言中模型（中文/English/日本語/한국어）是可选下载包；中档的俄/法/德/西使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。不下载语音包时键盘仍可离线打字。");
         addBullet(parent, "语音结果：说话时实时预览，松手后定稿；语音自动标点默认关。开启时由 FireRedPunc/ct-punc 整段补标点，并在无句末标点时补一个逗号；关闭时不做整段/末尾补标点、保留识别器自带标点。无论开关开/关，每次语音输入都会调用模型判断上一句与本句衔接处是否需要补标点；开启时还会重判上一句末尾的自动标点，不需要就删除，需要则按模型判定替换标点并衔接。提交前会去掉中文标点旁多余空格。静音或只有标点时不插入内容。");
         addBullet(parent, "翻译：把底部功能键设为「翻译」后可打开面板，选择识别语种和目标语种，在当前输入框或选中文字上本机翻译。支持简体中文、繁體中文、English、한국어、日本語、Русский、Français、Deutsch、Español；简繁互转直接使用内置词典，无需下载；其他翻译首次使用需下载所需模型。韩语目前仅支持作为原文。");
-        addBullet(parent, "模型管理：在「语音与翻译模型」里，大、中、小、翻译模型可点标题折叠；简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。");
+        addBullet(parent, "模型管理：在「语音与翻译模型」里，语音基础包、大/中/小模型和翻译模型可点标题折叠；简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。");
 
         addSubheading(parent, "五、键盘与设置");
         addBullet(parent, "上方功能栏：6 个功能键，默认从左到右为 **表情、复制、粘贴、悬浮键盘、撤回、收起键盘**；每个位置都可以设为「无」，可在设置里改。输入拼音、九键、14 键时这一排隐藏，候选条只显示候选读音和候选字，不再单独显示输入拼音行；首个候选读音及同音候选读音加粗；五笔编码行保留；字符联想时最右侧有“返回”可回到功能键；粘贴建议出现时优先显示粘贴并隐藏这一排。");
@@ -1142,5 +1172,7 @@ public final class SettingsActivity extends Activity {
             statusView.setTextColor(p.statusBad);
             statusDetail.setText("点上面「启用轻语输入法」，在系统输入法列表里打开开关，然后返回选择它。");
         }
+        refreshModelManagerStatus();
+        maybePromptVoicePack();
     }
 }

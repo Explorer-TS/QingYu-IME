@@ -7,7 +7,8 @@ import java.util.List;
 public final class OfflineModel {
     public enum Kind {
         VOICE,
-        TRANSLATION
+        TRANSLATION,
+        PACK
     }
 
     public enum Tier {
@@ -42,11 +43,20 @@ public final class OfflineModel {
     public final String zipUrl;
     public final String zipFallbackUrl;
     public final List<FileSpec> files;
+    public final String sha256;
 
     public OfflineModel(String id, Kind kind, Tier tier, String language,
                         String title, String subtitle, long bytes, boolean bundled,
                         boolean experimental, String zipUrl, String zipFallbackUrl,
                         List<FileSpec> files) {
+        this(id, kind, tier, language, title, subtitle, bytes, bundled,
+                experimental, zipUrl, zipFallbackUrl, files, null);
+    }
+
+    public OfflineModel(String id, Kind kind, Tier tier, String language,
+                        String title, String subtitle, long bytes, boolean bundled,
+                        boolean experimental, String zipUrl, String zipFallbackUrl,
+                        List<FileSpec> files, String sha256) {
         this.id = id;
         this.kind = kind;
         this.tier = tier;
@@ -59,6 +69,7 @@ public final class OfflineModel {
         this.zipUrl = zipUrl;
         this.zipFallbackUrl = zipFallbackUrl;
         this.files = files == null ? Collections.emptyList() : files;
+        this.sha256 = sha256;
     }
 
     public boolean isBundled() {

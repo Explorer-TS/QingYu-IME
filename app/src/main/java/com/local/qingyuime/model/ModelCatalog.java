@@ -60,6 +60,7 @@ public final class ModelCatalog {
 
     private static final List<OfflineModel> VOICE_MODELS = buildVoiceModels();
     private static final List<OfflineModel> TRANSLATION_MODELS = buildTranslationModels();
+    private static final List<OfflineModel> PACK_MODELS = buildPackModels();
 
     private ModelCatalog() {
     }
@@ -95,8 +96,10 @@ public final class ModelCatalog {
         out.add(new OfflineModel("sensevoice-medium",
                 OfflineModel.Kind.VOICE, OfflineModel.Tier.MEDIUM, "zh-en-ja-ko",
                 "SenseVoice 多语言中模型",
-                "已内置；中文 / English / 日本語 / 한국어 共用一个高精度模型",
-                229L * 1024L * 1024L, true, false, null, null, null));
+                "中文 / English / 日本語 / 한국어；可选下载，下载后可在开发者模式切换使用",
+                160308527L, false, false,
+                "pack:qingyu-ime-4.0.0-sensevoice.zip", null, null,
+                "6a60f837a532fe276215a181bdd0b0422e13481abae12a07f4cd981f771b8794"));
         for (String[] row : SMALL_FILES) {
             String lang = row[0];
             String fileName = row[1];
@@ -131,6 +134,18 @@ public final class ModelCatalog {
                     bytes, false, true,
                     VOSK_OFFICIAL + fileName, null, null));
         }
+        return Collections.unmodifiableList(out);
+    }
+
+    private static List<OfflineModel> buildPackModels() {
+        List<OfflineModel> out = new ArrayList<>();
+        out.add(new OfflineModel("voice-base",
+                OfflineModel.Kind.PACK, null, "zh-en",
+                "语音基础包（X-ASR + 语音标点）",
+                "约 259MB；下载后默认 X-ASR 语音与语音标点可用",
+                258714902L, false, false,
+                "pack:qingyu-ime-4.0.0-voice-base.zip", null, null,
+                "e8f1804e1ae21ac6ce5c99d09a480fc2e45e499eb5d5a649f1d658e4a4faf009"));
         return Collections.unmodifiableList(out);
     }
 
@@ -238,8 +253,16 @@ public final class ModelCatalog {
         return TRANSLATION_MODELS;
     }
 
+    public static List<OfflineModel> packModels() {
+        return PACK_MODELS;
+    }
+
     public static OfflineModel voiceMedium() {
         return findById("sensevoice-medium");
+    }
+
+    public static OfflineModel voiceBase() {
+        return findById("voice-base");
     }
 
     public static OfflineModel voiceModel(String language, OfflineModel.Tier tier) {
@@ -258,6 +281,9 @@ public final class ModelCatalog {
             if (id.equals(m.id)) return m;
         }
         for (OfflineModel m : TRANSLATION_MODELS) {
+            if (id.equals(m.id)) return m;
+        }
+        for (OfflineModel m : PACK_MODELS) {
             if (id.equals(m.id)) return m;
         }
         return null;
@@ -310,13 +336,13 @@ public final class ModelCatalog {
     }
 
     public static String humanSize(long bytes) {
-        if (bytes >= 1024L * 1024L * 1024L) {
-            return String.format(Locale.ROOT, "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+        if (bytes >= 1000L * 1000L * 1000L) {
+            return String.format(Locale.ROOT, "%.1f GB", bytes / 1000000000.0);
         }
-        if (bytes >= 1024L * 1024L) {
-            return Math.round(bytes / (1024.0 * 1024.0)) + " MB";
+        if (bytes >= 1000L * 1000L) {
+            return Math.round(bytes / 1000000.0) + " MB";
         }
-        if (bytes >= 1024L) return Math.round(bytes / 1024.0) + " KB";
+        if (bytes >= 1000L) return Math.round(bytes / 1000.0) + " KB";
         return bytes + " B";
     }
 }
