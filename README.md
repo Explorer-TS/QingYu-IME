@@ -2,11 +2,12 @@
 
 一个以离线输入为主的 Android 中文输入法。目标是把「能装上、能打字、能切换」的
 基础体验先跑通，后续可以在这个工程上继续加云词库、皮肤、更多手写模型等。
-语音默认使用安装包里自带的 SenseVoice 多语言中模型（中文/English/日本語/한국어）；俄/法/德/西中档使用按需下载的轻量 Vosk 模型，小/大语音模型和其余离线翻译模型也按需下载；简繁转换词典已内置；下载完成后识别/翻译都在本机完成（见隐私）。
+语音默认使用安装包里自带的 X-ASR 中英流式模型，可在开发者模式切换 SenseVoice 多语言模型；俄/法/德/西中档使用按需下载的轻量 Vosk 模型，小/大语音模型和其余离线翻译模型也按需下载；简繁转换词典已内置；下载完成后识别/翻译都在本机完成（见隐私）。
 
 包名：`com.local.qingyuime`  
-版本：3.28.2
+版本：3.36.18
 最新 APK：[GitHub Releases](https://github.com/Explorer-TS/QingYu-IME/releases/latest)
+发布说明：[3.36.18 相对 3.28.2 的更新](RELEASE_NOTES_3.36.18.md)
 ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 
 ## 基础使用说明
@@ -22,7 +23,7 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 
 - 26 键：输入全拼，点候选上屏；整串拼音不是已知词时，会按词或音节分段给出候选，最多显示 100 个。
 - 九键：按 2–9 输入拼音，支持词组和逐字选择；左侧标点、数字角标、重输/0 与底行功能键都可直接点按。
-- 手写：本机离线识别 3755 个常用汉字，最多给出 16 个候选；抬笔约 1 秒后墨迹自动淡出清空。手写内容区与 26/9 键同高（188dp）；右侧为 26 键式删除键（上滑清除前面内容，键体缩小后更多空间分给 ，。？！ 标点）和四枚标点键，底部为符号、123、空格（复用 26 键同款麦克风水印，浅色模式下背景为白色，长按语音）、中/英、换行；候选条显示候选读音，首个及同音候选读音加粗，识别/联想出现时顶部功能键由候选条覆盖。
+- 手写：默认使用 Handwritten（3755 字，NCNN 图像），可在设置→开发者模式切回 ochwpro（7356 字，笔画轨迹 ONNX）；开发者模式还可切换语音（X-ASR/SenseVoice）和开关 4M 候选重排；手写最多给出 16 个候选；抬笔约 1 秒后墨迹自动淡出清空。手写内容区与 26/9 键同高（188dp）；右侧为 26 键式删除键（上滑清除前面内容，键体缩小后更多空间分给 ，。？！ 标点）和四枚标点键，底部为符号、123、空格（复用 26 键同款麦克风水印，浅色模式下背景为白色，长按语音）、中/英、换行；候选条显示候选读音，首个及同音候选读音加粗，识别/联想出现时顶部功能键由候选条覆盖。
 - 候选与联想：候选栏只在输入拼音/出现候选时出现，空闲时不显示；候选会结合光标前后的文字和本机使用习惯；提交汉字后候选栏直接显示下一个字，同一前字后接某字越频繁，它就越靠前。移动光标或退格会更新，空格、标点等会断开。
 - 个性化学习：选中的完整词、逐字组出的词句会按原拼音记住；下次输入同样拼音时更容易排在前面。
 - 纠错：中文支持前后鼻音互推以及漏打、错打、相邻字母打反；英文输入会给出拼写纠正与补全。
@@ -48,9 +49,9 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 
 ### 四、语音、翻译与模型
 
-- 语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认内置 SenseVoice 多语言中模型（中文/English/日本語/한국어）；中档的俄/法/德/西使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。
-- 语音结果：说话时实时预览，松手后定稿；有实际文字且末尾没有标点时，会自动补一个逗号。静音或只有标点时不插入内容。
-- 翻译：把底部功能键设为「翻译」后可打开面板，选择识别语种和目标语种，在当前输入框或选中文字上本机翻译；语言按钮放大到 12.5sp，原文/译文各排成两行、不再横向滚动，面板高度 260dp。支持简体中文、繁體中文、English、한국어、日本語、Русский、Français、Deutsch、Español；简繁互转直接使用内置词典，无需下载；其他翻译首次使用需下载所需模型。韩语目前仅支持作为原文。
+- 语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认内置 X-ASR（480ms 流式，中英标点）；可在设置→开发者模式→语音模型测试切回 SenseVoice 多语言中模型（中文/English/日本語/한국어）。X-ASR 边录边出字，松手后补一段静音收尾并提交最终结果。俄/法/德/西中档使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。
+- 语音结果：说话时实时预览，松手后定稿；提前松手时即使引擎没有返回最终文本，也会保留并提交最后一段实时文字。开发者模式“语音自动标点”开关（默认关）：开启时由 FireRedPunc 对整段补标点（初始化/自检失败用 ct-punc 兜底），并在有实际文字、模型没有给句末标点时补一个逗号；关闭时不做整段和末尾额外补标点，保留 X-ASR/SenseVoice 识别器自己输出的标点。无论开关开/关，每次语音输入都会调用衔接处模型判断上一句与本句之间是否补标点（FireRedPunc 无判定时 ct-punc 兜底）；开启时，下一次语音输入还会重判上一句末尾的自动标点——模型认为不需要就删掉，认为需要就按模型判定换成逗号等标点并衔接。之后按任意标点键会用新标点替换自动逗号；按删除键则正常删除。提交前会去掉全角中文标点（，。？！、；：）前后多余空格，英文半角标点后的空格保留。MacBERT4CSC 语音上下文纠错当前暂时停用（实测会把正确文字误改，模型仍随包内置、待重新验证）。静音或只有标点时不插入内容。
+- 翻译：把底部功能键设为「翻译」后可打开面板，选择识别语种和目标语种，在当前输入框或选中文字上本机翻译；源语言选「自动」时用内置 fastText lid.176 识别文字语言（拉丁文字不再一律当英语）；翻译页语言区与底部按钮之间有「语音输入（按住）」键，可把语音结果直接作为原文，已有目标语言时自动翻译；语言按钮放大到 12.5sp，原文/译文各排成两行、不再横向滚动，面板高度 296dp。支持简体中文、繁體中文、English、한국어、日本語、Русский、Français、Deutsch、Español；简繁互转直接使用内置词典，无需下载；其他翻译首次使用需下载所需模型。韩语目前仅支持作为原文。
 - 模型管理：在「语音与翻译模型」里，大、中、小、翻译模型可点标题折叠；简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。
 
 ### 五、键盘与设置
@@ -73,9 +74,10 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
   只输入一个字母或未完成的拼音时会给出前缀汉字候选（例如 `s`、`sh`），
   继续输入会逐步缩小范围；最多显示 100 个候选。
 - 中文九键 T9：2–9 字母映射、词组与逐字候选。
-- 离线手写中文：Handwritten NCNN INT8 模型，3755 个常用汉字，
-  支持退一画、空格选首选/长按语音、换行；右侧删除键上滑可清除前面内容。识别用原图、±1 像素平移、加粗和变细共 7 个
-  视图融合，再结合前后文词频重排，最多给出 16 个候选。左侧是书写区，右侧是 26 键式
+- 离线手写中文：默认 Handwritten 旧 NCNN 模型（3755 字），ochwpro ONNX 模型（7356 个汉字）也保留，可在设置→开发者模式切换；
+- 离线语音模型：默认 X-ASR（480ms 流式，中英标点，模型随 APK 打包）；设置→开发者模式→语音模型测试可切回 SenseVoice；
+- 候选重排：默认开启 chinese-ime-lm 4M；设置→开发者模式→候选重排模型（4M，实验）可关闭；它按上文的整句模型对覆盖整个拼音的候选重新排序；
+  支持退一画、空格选首选/长按语音、换行；右侧删除键上滑可清除前面内容。识别使用笔画轨迹序列（每笔最多 8 点、固定 200 步），再结合前后文词频重排，最多给出 16 个候选。左侧是书写区，右侧是 26 键式
   删除键和 ，。？！ 标点列，底部是符号、123、空格（长按语音）、中/英、换行。
   顶部不显示“手写”标签；抬笔后先短暂等待续笔，约 1 秒内墨迹由粗到细淡出清空；
   手写候选出现时候选条覆盖顶部功能键，候选条与顶部功能键同高，避免页面上下抖动。
@@ -184,7 +186,7 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
   2、3 号键之间。默认 1「切换输入模式」、2「翻译」、3「设置」、4「复制」；四个槽位
   都可在设置里分别换成任意功能，也支持恢复默认。顶部模式栏移除后，九键/手写/剪贴板/
   粘贴等入口由这里分配。
-- 设置/测试页：查看启用状态，打开系统输入法设置，选择当前输入法；
+- 设置/测试页：最上方有「开发者模式」，内含手写模型测试、语音模型测试、4M 候选重排、语音自动标点和语音诊断（最近记录，可查看/复制/清空）；语音边界补标点已内置，MacBERT 语音上下文纠错暂时停用（会误改正确文字），不再放在开发者模式；默认是 Handwritten + X-ASR + 4M 开、自动标点关（3.36.18 起，升级后首次读取会把旧值重置为关一次）；状态卡和启用/选择输入法按钮之后紧接着文字测试框，自定义输入之后、基础说明之前是外观与键盘，再下面是隐私说明与致谢；
   「打字测试」只有一个通用输入框，竖屏和横屏共用，旋转后会保留已输入文本；
   「外观与键盘」卡片集中放置上述外观/高度/按键设置。
 
@@ -193,7 +195,7 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 ### 拼音与九键
 
 `tools/gen_dict.py` 从 jieba 词频词典取全部 11,580 个 CJK 单字和 118658 个
-2–8 字词（词频 ≥ 15，上限 80000，再补口语短语和常用词，并用 THUOCL 9 个领域词表中文档频率 ≥ 20 的词条系统补充），用 pypinyin 生成（`TONE_OVERRIDES` 修正常见多音字/轻声词）
+2–8 字词（jieba 词频 ≥ 15 的上限 80000 条，再补口语短语和常用词，并用 THUOCL 9 个领域词表中文档频率 ≥ 20 的词条系统补充；另补新华字典 3 万余条成语和 5 万余条 3–8 字词语），用 pypinyin 生成（`TONE_OVERRIDES` 修正常见多音字/轻声词）
 不带声调的拼音，输出两个 gzip TSV：
 
 - `chars.tsv.gz`：每个音节的候选字（主读音优先、按字频排序），
@@ -213,11 +215,11 @@ ABI：`arm64-v8a`（手写 JNI 仅打包了 arm64）
 
 ### 手写
 
-`app/src/main/java/com/shiyu/handwritten/runtime/HCCRRecognizer.java` 和
-`lib/arm64-v8a/libhccr_jni.so` 来自 Apache-2.0 的 Handwritten 项目；
-模型文件也在 `assets/`。画布以白底黑笔渲染成 360px 宽的灰度图，再交给
-模型预处理（裁外接框、长边 56、居中到 64×64）。画布线宽与为模型渲染的线宽
-分开设置，和上游 demo 的分布保持一致。
+`OchwproRecognizer` 使用 ONNX Runtime 加载 `assets/ochwpro.onnx` 和
+`assets/char_index.json`；模型来自 MIT 许可的 ochwpro 项目。它把每笔的原始坐标序列交给模型：
+每笔最多抽 8 个点，拼成固定 200 步的 5 维输入（归一化坐标、增量、落笔标志），训练数据为 CASIA-OLHWDB。
+旧 Handwritten 路径仍保留：`HCCRRecognizer` 读取 `mbv2_aug.int8.ncnn.*` 和 `charset.json`，
+使用 `libhccr_jni.so` 的 NCNN 推理；两条路径都打包，默认走 ochwpro。
 
 ### 模糊音与英文纠错
 
@@ -378,18 +380,18 @@ APK 应作为 GitHub Releases 附件发布。发布到 GitHub 前的完整风险
    classpath/d8 还包含 Vosk 0.3.75、JNA 5.13.0 和 ONNX Runtime Android 1.28.0 Java API；
 5. `zipalign` + `apksigner` 签名。
 
-3.28.2 的 APK 约 180MB；SenseVoice int8 模型原始约 229MB，APK 中压缩后约 160MB。首次使用
+3.36.18 的 APK 约 561MB；SenseVoice int8 模型原始约 229MB，APK 中压缩后约 160MB。首次使用
 语音时，应用把模型解压到私有目录再加载；小/大 Vosk 模型和离线翻译模型不随 APK 打包，由用户
 在设置页按需下载。语音模型只在内存中保留一份，切换语言/档位会重建识别器。
 
-公开仓库不包含 239MB 的内置模型，也不包含签名密钥。第一次构建前执行：
+公开仓库不包含 3.36.18 新增的大模型权重（SenseVoice、X-ASR、FireRedPunc、ct-punc、MacBERT、fastText lid176、chinese-ime-lm 4M、ochwpro），也不包含签名密钥。它们都在 Release APK 里。第一次从源码构建前，先下载 Release 页的 `qingyu-ime-3.36.18.apk` 放到工程根目录，把其中 assets 提取到工程（SenseVoice 也可以单独运行 `python3 tools/fetch_sensevoice.py` 下载，约 163MB 归档/239MB 模型）：
 
 ```bash
-python3 tools/fetch_sensevoice.py       # 下载并校验模型，约 163MB 归档/239MB 模型
+unzip -o qingyu-ime-3.36.18.apk 'assets/*' -d app/src/main/
 mkdir -p ~/.config/qingyu
 cp signing.env.example ~/.config/qingyu/signing.env
 chmod 600 ~/.config/qingyu/signing.env  # 编辑该文件，填真实 keystore 路径和口令
-./build.sh                              # 产物：dist/qingyu-ime-3.28.2.apk
+./build.sh                              # 产物：dist/qingyu-ime-3.36.18.apk
 ```
 
 没有发布密钥时，可以先生成一个放在仓库外的 keystore（`keytool` 会交互式询问口令）：
@@ -503,7 +505,7 @@ java -cp build/host CalculatorCheck
 
 ## 安装与启用
 
-1. 安装 `dist/qingyu-ime-3.28.2.apk`。
+1. 安装 `dist/qingyu-ime-3.36.18.apk`。
 2. 打开「轻语输入法」，点「启用轻语输入法」，在系统列表勾选；
 3. 返回点「选择当前输入法」，选中「轻语输入法」；
 4. 在设置页下方的测试输入框里测试。
@@ -541,12 +543,12 @@ java -cp build/host CalculatorCheck
   噪音很大或几乎没有说话时，识别效果仍会下降。语音实时预览会边录边用当前累计音频
   重新解码，因此松手前看到的是阶段性结果，松手后的最终结果可能修正它。语音面板的「翻译」
   会先上屏语音并打开翻译页，由用户再选目标语言；「换行」会在识别文字后追加换行。
-- 3.28.2 安装包约 180MB（SenseVoice 模型在 APK 内压缩）；首次使用语音时还会在应用私有
+- 3.36.18 安装包约 561MB（SenseVoice 模型在 APK 内压缩）；首次使用语音时还会在应用私有
   目录占用约 229MB 解压空间。小/大 Vosk 模型（约 40MB–2GB/个）和翻译插件（约 113–227MB/个）
   需额外下载；大模型占用大量内存，低配设备可能加载很慢或失败。
 - 四个功能槽位都可单独配置；光标滑动区固定在 2、3 号键之间，不参与功能选择；
   光标滑动依赖宿主输入框响应左右方向键，个别自定义输入框可能不移动。
-- 3.28.2 的键盘高度实时预览、竖屏/横屏独立高度、候选栏输入时显示、简繁转换，以及语音模型下载/切换、Vosk 小/大模型、离线翻译模型下载与多语种翻译尚未完成本轮真机验收。
+- 3.36.18 的键盘高度实时预览、竖屏/横屏独立高度、候选栏输入时显示、简繁转换，以及语音模型下载/切换、Vosk 小/大模型、离线翻译模型下载与多语种翻译尚未完成本轮真机验收。
 - 为避免候选栏遮挡应用内文本框，候选栏显隐仍会改变输入法窗口高度；在部分应用中输入时输入框可能仍有轻微跳动。
 - 翻译离线模型必须先在设置里下载；中英互译模型双向约 227MB，其他双向语种插件约 205–227MB；韩语目前只有韩→English 单向插件（约 114MB）。
   非 English 语种之间的翻译会经 English 中转，需要先下载两个插件；首次加载模型和长文本
@@ -554,8 +556,11 @@ java -cp build/host CalculatorCheck
   人工输入翻译请先在输入框打字或粘贴，再打开翻译。
 - 底部功能栏四个槽位都可改；中间光标滑动区固定在 2、3 号键之间，不参与功能选择。
 - 九键拼音只使用 2–9；0 键直接插入数字 0，@# 键直接插入 @（重输清空当前拼音缓冲）。
-- 手写模型基于 CASIA HWDB1.1 训练；如需更换更大词表模型，可替换
-  `assets/` 里的 param/bin/charset 并重新打包。
+- 模型测试：设置→开发者模式（位于设置页最上方）提供三个选项：
+  1. 手写模型测试：ochwpro（`assets/ochwpro.onnx`）与 Handwritten（`assets/mbv2_aug.int8.ncnn.*`）；
+  2. 语音模型测试：SenseVoice 与 X-ASR（`assets/xasr/`）；
+  3. 候选重排模型（4M，实验）：chinese-ime-lm 4M（`assets/ime-lm-4m.onnx` + `ime-lm-vocab.json`）。
+  所有模型都已随 APK 打包；默认 Handwritten + X-ASR + 4M 开，三项都可以在开发者模式中修改。手写/语音切换后立即生效，4M 开关打开后后台加载，加载完成后下一轮候选更新开始重排。
 - 尚未做更多输入法皮肤、按键音效开关和横屏/平板布局。
 
 ## 第三方
@@ -563,15 +568,19 @@ java -cp build/host CalculatorCheck
 详见 `app/src/main/assets/licenses/THIRD_PARTY_NOTICES.txt` 与
 `assets/licenses/` 下的许可证原文：
 
-- Handwritten（Apache-2.0）：手写运行时与 NCNN INT8 模型；
-- NCNN（BSD-3-Clause，包含 zlib / BSD-2 / BSD-3 组件）：手写 JNI 内嵌的推理引擎；
-- sherpa-onnx 2.0.4（Apache-2.0）及 ONNX Runtime（MIT）：离线语音运行时；
+- ochwpro（MIT）：默认手写 ONNX 模型与 7356 字字表；
+- Handwritten（Apache-2.0）：旧手写运行时与 3755 字 NCNN 模型；
+- NCNN（BSD-3-Clause）：旧 `libhccr_jni.so` 内嵌的推理引擎；
+- sherpa-onnx 2.0.4（Apache-2.0）：离线语音运行时；
 - Kotlin stdlib 1.9.24（Apache-2.0）：sherpa-onnx Kotlin API 运行时；
 - SenseVoice Small（MIT，FunASR/SenseVoice）：内置中/英/日/韩离线语音模型；
+- X-ASR（Apache-2.0）：默认的 X-ASR-zh-en 480ms 流式中英语音模型；
+- fastText lid.176（CC-BY-SA 3.0，OpenVoiceOS ONNX 导出）：翻译页自动源语言检测；
+- chinese-ime-lm 4M（权重 Apache-2.0）：可选的整句候选重排模型，训练仓库 GPL-3.0，权重单独授权；
 - Vosk 0.3.75（Apache-2.0）与 JNA 5.13.0（Apache-2.0/LGPL-2.1）：可选小/大语音模型运行时；
 - Opus-MT 翻译引擎（MIT 移植）与 Opus-MT/Xenova 模型（CC BY 4.0）：可选离线翻译；
 - OpenCC 词典（Apache-2.0）：内置简体/繁体转换数据；
-- ONNX Runtime 1.28.0（MIT）：可选翻译模型运行时（与 sherpa 共用核心库）；
+- ONNX Runtime 1.28.0（MIT）：ochwpro 手写模型、chinese-ime-lm 4M、fastText 语言检测与可选翻译模型共用推理运行时（与 sherpa 共用核心库）；
 - jieba 0.42.1（MIT）：词频词典；
 - pypinyin 0.55.0（MIT）：拼音生成；
 - pyspellchecker 0.9.1（MIT）：英文词频词表，用于离线拼写纠正；
@@ -582,16 +591,21 @@ java -cp build/host CalculatorCheck
 
 感谢以下开源项目及其贡献者。本项目在实现中借鉴或使用了它们的成果：
 
-- 手写识别：[Handwritten](https://github.com/Ismantic/Handwritten)、[NCNN](https://github.com/Tencent/ncnn)
-- 语音识别：[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[SenseVoice](https://github.com/FunAudioLLM/SenseVoice)、[Vosk](https://github.com/alphacep/vosk-api)、[JNA](https://github.com/java-native-access/jna)
+- 手写识别：[ochwpro](https://github.com/ximeiorg/ochwpro)、[Handwritten](https://github.com/Ismantic/Handwritten)、[NCNN](https://github.com/Tencent/ncnn)
+- 语音上下文纠错：[MacBERT4CSC](https://huggingface.co/shibing624/macbert4csc-base-chinese)
+- 语音标点：[FireRedPunc](https://huggingface.co/FireRedTeam/FireRedPunc)（Apache-2.0，动态 int8 ONNX）
+- 标点兜底：[CT-Transformer punctuation](https://huggingface.co/ranger810/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8)
+- 语音识别：[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[SenseVoice](https://github.com/FunAudioLLM/SenseVoice)、[X-ASR](https://github.com/Gilgamesh-J/X-ASR)、[Vosk](https://github.com/alphacep/vosk-api)、[JNA](https://github.com/java-native-access/jna)
+- 输入法语言模型：[chinese-ime-lm](https://github.com/metasequoiaime/chinese-ime-lm)
+- 语言检测：[fastText lid.176](https://github.com/facebookresearch/fastText)（ONNX 导出：OpenVoiceOS-Model-Exports/lid176-onnx）
 - 离线翻译：[ONNX Runtime](https://github.com/microsoft/onnxruntime)、[Opus-MT](https://github.com/Helsinki-NLP/Opus-MT)、[Xenova 模型](https://huggingface.co/Xenova/opus-mt-zh-en)、[M2M100 Java 示例](https://github.com/nwdxlgzs/M2M100_418M_ONNX_Java_AndroidCoreCode)
 - 简繁转换：[OpenCC](https://github.com/BYVoid/OpenCC)、[OpenCC4J](https://github.com/houbb/opencc4j)
 - 五笔码表：[rime-wubi86-jidian](https://github.com/KyleBing/rime-wubi86-jidian)（MIT）
-- 中文词库与纠错：[THUOCL（MIT）](https://github.com/thunlp/THUOCL)、[jieba](https://github.com/fxsjy/jieba)、[pypinyin](https://github.com/mozillazg/python-pinyin)、[pyspellchecker](https://github.com/barrust/pyspellchecker)、[ECDICT](https://github.com/skywind3000/ECDICT)、[high-frequency-vocabulary](https://github.com/arstgit/high-frequency-vocabulary)
+- 中文词库与纠错：[THUOCL（MIT）](https://github.com/thunlp/THUOCL)、[chinese-xinhua（MIT）](https://github.com/pwxcoo/chinese-xinhua)、[jieba](https://github.com/fxsjy/jieba)、[pypinyin](https://github.com/mozillazg/python-pinyin)、[pyspellchecker](https://github.com/barrust/pyspellchecker)、[ECDICT](https://github.com/skywind3000/ECDICT)、[high-frequency-vocabulary](https://github.com/arstgit/high-frequency-vocabulary)
 - 运行时：[Kotlin](https://github.com/JetBrains/kotlin)
 
 各项目的许可证原文见 `app/src/main/assets/licenses/`。
 
 ---
 
-版本：3.28.2
+版本：3.36.18

@@ -160,6 +160,13 @@ public final class SettingsActivity extends Activity {
         subtitle.setPadding(0, dp(4), 0, dp(16));
         root.addView(subtitle);
 
+        LinearLayout developerCard = card();
+        TextView developerValue = valueView();
+        developerValue.setText("进入");
+        addSettingRow(developerCard, "开发者模式", developerValue,
+                () -> startActivity(new Intent(this, DeveloperActivity.class)));
+        root.addView(developerCard, cardParams());
+
         // ---- status card ----
         LinearLayout statusCard = card();
         statusView = new TextView(this);
@@ -199,6 +206,24 @@ public final class SettingsActivity extends Activity {
         stepNote.setTextColor(p.subText);
         stepNote.setPadding(dp(4), 0, dp(4), dp(14));
         root.addView(stepNote);
+
+        // ---- one shared input test card for both orientations ----
+        addInputTestCard(root);
+
+        // ---- custom email and vocabulary ----
+        LinearLayout customCard = card();
+        addHeading(customCard, "自定义输入");
+        customEmailValue = valueView();
+        addSettingRow(customCard, "自定义邮箱", customEmailValue, this::editCustomEmails);
+        customWordValue = valueView();
+        addSettingRow(customCard, "自定义词汇", customWordValue, this::editCustomWords);
+        TextView customNote = new TextView(this);
+        customNote.setText("自定义邮箱可填 me@example.com 或 example.com，输入 @ 后会优先出现；选过一次后按正常使用次数排序。自定义词汇每行填写一个中文词或短语，输入对应拼音/9键/14键时会优先出现；使用一次后转为正常词频，并参与后续联想。");
+        customNote.setTextSize(11.5f);
+        customNote.setTextColor(p.subText);
+        customNote.setLineSpacing(dp(1), 1.12f);
+        customCard.addView(customNote);
+        root.addView(customCard, cardParams());
 
         // ---- appearance + keyboard settings card ----
         LinearLayout settingsCard = card();
@@ -363,24 +388,6 @@ public final class SettingsActivity extends Activity {
         settingsCard.addView(keyNote);
         root.addView(settingsCard, cardParams());
 
-        // ---- custom email and vocabulary ----
-        LinearLayout customCard = card();
-        addHeading(customCard, "自定义输入");
-        customEmailValue = valueView();
-        addSettingRow(customCard, "自定义邮箱", customEmailValue, this::editCustomEmails);
-        customWordValue = valueView();
-        addSettingRow(customCard, "自定义词汇", customWordValue, this::editCustomWords);
-        TextView customNote = new TextView(this);
-        customNote.setText("自定义邮箱可填 me@example.com 或 example.com，输入 @ 后会优先出现；选过一次后按正常使用次数排序。自定义词汇每行填写一个中文词或短语，输入对应拼音/9键/14键时会优先出现；使用一次后转为正常词频，并参与后续联想。");
-        customNote.setTextSize(11.5f);
-        customNote.setTextColor(p.subText);
-        customNote.setLineSpacing(dp(1), 1.12f);
-        customCard.addView(customNote);
-        root.addView(customCard, cardParams());
-
-        // ---- one shared input test card for both orientations ----
-        addInputTestCard(root);
-
         // ---- usage guide card ----
         LinearLayout features = card();
         addBasicGuide(features);
@@ -406,13 +413,20 @@ public final class SettingsActivity extends Activity {
         TextView thanksText = new TextView(this);
         thanksText.setText("感谢以下开源项目与作者，本项目在实现中借鉴或使用了它们：\n\n"
                 + "• 手写识别\n"
+                + "  ochwpro  https://github.com/ximeiorg/ochwpro\n"
                 + "  Handwritten  https://github.com/Ismantic/Handwritten\n"
                 + "  NCNN  https://github.com/Tencent/ncnn\n"
                 + "• 语音识别\n"
                 + "  sherpa-onnx  https://github.com/k2-fsa/sherpa-onnx\n"
                 + "  SenseVoice  https://github.com/FunAudioLLM/SenseVoice\n"
                 + "  Vosk  https://github.com/alphacep/vosk-api\n"
+                + "  X-ASR  https://github.com/Gilgamesh-J/X-ASR\n"
+                + "  MacBERT4CSC  https://huggingface.co/shibing624/macbert4csc-base-chinese\n"
                 + "  JNA  https://github.com/java-native-access/jna\n"
+                + "• 语言检测\n"
+                + "  fastText lid.176  https://github.com/facebookresearch/fastText\n"
+                + "• 输入法语言模型\n"
+                + "  chinese-ime-lm  https://github.com/metasequoiaime/chinese-ime-lm\n"
                 + "• 离线翻译\n"
                 + "  ONNX Runtime  https://github.com/microsoft/onnxruntime\n"
                 + "  Opus-MT  https://github.com/Helsinki-NLP/Opus-MT\n"
@@ -422,6 +436,8 @@ public final class SettingsActivity extends Activity {
                 + "  OpenCC  https://github.com/BYVoid/OpenCC\n"
                 + "  OpenCC4J  https://github.com/houbb/opencc4j\n"
                 + "• 词库与纠错\n"
+                + "  THUOCL  https://github.com/thunlp/THUOCL\n"
+                + "  chinese-xinhua  https://github.com/pwxcoo/chinese-xinhua\n"
                 + "  jieba  https://github.com/fxsjy/jieba\n"
                 + "  pypinyin  https://github.com/mozillazg/python-pinyin\n"
                 + "  pyspellchecker  https://github.com/barrust/pyspellchecker\n"
@@ -999,13 +1015,14 @@ public final class SettingsActivity extends Activity {
         addBullet(parent, "**撤回键**：按动作顺序撤销最近输入——普通空格可先撤回，删除内容（普通退格、选区、长按连续删除和删除键上滑全删）随后恢复。");
 
         addSubheading(parent, "一、开始使用");
+        addBullet(parent, "设置页最上方有「开发者模式」：默认 Handwritten + X-ASR + 4M 重排开；第一项手写模型测试可切换 Handwritten / ochwpro，第二项语音模型测试可切换 X-ASR / SenseVoice，第三项可开关 4M 候选重排（实验）。");
         addBullet(parent, "在本页上方启用「轻语输入法」并设为当前输入法；竖屏和横屏各有一个独立打字测试，点任一「开始测试」或任意输入框即可试用。");
         addBullet(parent, "中文拼音输入时，点候选上屏，空格输入首选词；没有拼音时，空格仍然输入空格，长按空格开始语音。");
 
         addSubheading(parent, "二、中文输入");
         addBullet(parent, "26 键：输入全拼，点候选上屏；整串拼音不是已知词时，会按词或音节分段给出候选，最多显示 100 个。");
         addBullet(parent, "九键：按 2–9 输入拼音，支持词组和逐字选择；左侧标点、数字角标、重输/0 与底行功能键都可直接点按。");
-        addBullet(parent, "手写：本机离线识别 3755 个常用汉字，最多给出 16 个候选；抬笔约 1 秒后墨迹自动淡出清空。");
+        addBullet(parent, "手写：默认使用 Handwritten 旧模型（3755 字），可在开发者模式的手写模型测试中切到 ochwpro（7356 字）；最多给出 16 个候选；抬笔约 1 秒后墨迹自动淡出清空。");
         addBullet(parent, "候选与联想：候选栏只在输入拼音或出现候选时显示，空闲时不显示，也不会遮挡应用内输入框；候选会结合光标前后的文字和本机使用习惯，提交汉字后直接显示下一个字，同一前字后接某字越频繁，它就越靠前。移动光标或退格会更新，空格、标点等会断开。");
         addBullet(parent, "个性化学习：选中的完整词、逐字组出的词句会按原拼音记住；下次输入同样拼音时更容易排在前面。");
         addBullet(parent, "纠错：中文支持前后鼻音互推以及漏打、错打、相邻字母打反；英文输入会给出拼写纠正与补全。");
@@ -1018,14 +1035,15 @@ public final class SettingsActivity extends Activity {
         addBullet(parent, "符号与数字：符号页按常用、中文、英文、网络分类，4×5 网格可上下滚动；左侧的 **123** 键用于进入数字输入；选择符号后返回键盘。123 页左侧有 + - × / = 和缩小的符号键，底行有空格/语音键（长按空格开始语音）；等号连点两下可完成计算。");
         addBullet(parent, "回车键：编辑器请求“完成”时，输入法统一显示“回车”并插入换行，不再显示完成键；搜索、发送、前往、下一项等原有动作键保持不变。");
         addBullet(parent, "邮箱联想：在普通输入框里输入 @ 后（符号页也会显示候选栏），候选栏会列出 qq.com、gmail.com、163.com、outlook.com、foxmail.com 等常用邮箱后缀；点选后把后缀补在 @ 后面。每个后缀的选择次数会保存在本机，选得越多越靠前；密码/验证码输入框不显示。");
+        addBullet(parent, "翻译页：语言选项与底部三个按钮之间有「语音输入（按住）」键，说出的话会直接作为原文并在已选目标语言时自动翻译；源语言选「自动」时会用内置 fastText 模型判断语言。");
         addBullet(parent, "自定义输入：设置→自定义输入可以填写自定义邮箱（邮箱地址或域名，每行一个）和自定义词汇（中文词/短语，每行一个）。自定义邮箱后缀第一次输入 @ 时优先出现，自定义词汇第一次输入对应拼音/9键/14键时优先出现，并在首次联想中优先；使用一次后按正常词频排序，自定义词的相邻字会进入正常联想。数据都只保存在本机。");
         addBullet(parent, "14键与五笔：14键按参考布局排列：QW/ER/TY/UI/OP（小字 1–5）、AS/DF/GH/JK/L（小字 6–0）、⇧/ZX/CV/BN/M/⌫，底行为 符号/中英/，/空格/。/123/换行；Shift 在 14 键模式下可切英文。五笔使用内置五笔 86 码表，输入编码后从候选选字。");
         addBullet(parent, "剪贴板：支持复制、粘贴和本次会话历史；复制后出现一条可点击的剪贴板建议，只显示一次，密码框不显示。");
         addBullet(parent, "智能标点：输入左括号会自动补全并停在中间；在空括号中间按删除会一次删掉一对；已有右括号时再次输入会跳过。");
 
         addSubheading(parent, "四、语音、翻译与模型");
-        addBullet(parent, "语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认内置 SenseVoice 多语言中模型（中文/English/日本語/한국어）；中档的俄/法/德/西使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。");
-        addBullet(parent, "语音结果：说话时实时预览，松手后定稿；有实际文字且末尾没有标点时，会自动补一个逗号。静音或只有标点时不插入内容。");
+        addBullet(parent, "语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认内置 X-ASR（480ms 流式，中英标点）；开发者模式可切回 SenseVoice 多语言中模型（中文/English/日本語/한국어）；中档的俄/法/德/西使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。");
+        addBullet(parent, "语音结果：说话时实时预览，松手后定稿；语音自动标点默认关。开启时由 FireRedPunc/ct-punc 整段补标点，并在无句末标点时补一个逗号；关闭时不做整段/末尾补标点、保留识别器自带标点。无论开关开/关，每次语音输入都会调用模型判断上一句与本句衔接处是否需要补标点；开启时还会重判上一句末尾的自动标点，不需要就删除，需要则按模型判定替换标点并衔接。提交前会去掉中文标点旁多余空格。静音或只有标点时不插入内容。");
         addBullet(parent, "翻译：把底部功能键设为「翻译」后可打开面板，选择识别语种和目标语种，在当前输入框或选中文字上本机翻译。支持简体中文、繁體中文、English、한국어、日本語、Русский、Français、Deutsch、Español；简繁互转直接使用内置词典，无需下载；其他翻译首次使用需下载所需模型。韩语目前仅支持作为原文。");
         addBullet(parent, "模型管理：在「语音与翻译模型」里，大、中、小、翻译模型可点标题折叠；简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。");
 

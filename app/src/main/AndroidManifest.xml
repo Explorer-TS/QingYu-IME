@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.local.qingyuime"
-    android:versionCode="73"
-    android:versionName="3.28.2">
+    android:versionCode="104"
+    android:versionName="3.36.18">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -52,6 +52,10 @@
         <activity
             android:name=".KeyboardPreviewActivity"
             android:label="键盘高度预览"
+            android:exported="false" />
+        <activity
+            android:name=".DeveloperActivity"
+            android:label="开发者模式"
             android:exported="false" />
     </application>
 </manifest>

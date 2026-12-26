@@ -35,18 +35,25 @@ import com.local.qingyuime.ime.ChineseLayout;
 import com.local.qingyuime.ime.EmailSuffixes;
 import com.local.qingyuime.ime.EnglishDictionary;
 import com.local.qingyuime.ime.HandwritingView;
+import com.local.qingyuime.ime.ImeLmReranker;
+import com.local.qingyuime.ime.FallbackPunctuation;
+import com.local.qingyuime.ime.MacBertCorrector;
+import com.local.qingyuime.ime.VoicePunctuation;
 import com.local.qingyuime.ime.ImeView;
 import com.local.qingyuime.ime.InputCallbacks;
 import com.local.qingyuime.ime.NextCharRanker;
+import com.local.qingyuime.ime.OchwproRecognizer;
 import com.local.qingyuime.ime.OfflineSpeech;
 import com.local.qingyuime.ime.Page;
 import com.local.qingyuime.ime.PinyinEngine;
 import com.local.qingyuime.ime.PinyinCorrection;
 import com.local.qingyuime.ime.ShiftStateMachine;
 import com.local.qingyuime.ime.UtilityAction;
+import com.shiyu.handwritten.runtime.HCCRRecognizer;
 import com.local.qingyuime.ime.VoiceText;
 import com.local.qingyuime.ime.VoskSpeech;
 import com.local.qingyuime.ime.VoicePanelView;
+import com.local.qingyuime.ime.XAsrSpeech;
 import com.local.qingyuime.ime.WubiEngine;
 import com.local.qingyuime.ime.ZhVariantConverter;
 import com.local.qingyuime.model.ModelCatalog;
@@ -54,7 +61,7 @@ import com.local.qingyuime.model.ModelStore;
 import com.local.qingyuime.model.OfflineModel;
 import com.local.qingyuime.model.VoiceSelection;
 import com.local.qingyuime.offline.translation.OpusMtEngine;
-import com.shiyu.handwritten.runtime.HCCRRecognizer;
+import com.local.qingyuime.offline.translation.FastTextLanguageDetector;
 
 import java.io.File;
 import java.io.IOException;
@@ -70,8 +77,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The IME host. It owns the editor state, bridges key events to the input
@@ -80,11 +89,20 @@ import java.util.concurrent.Executors;
 public final class ImeService extends InputMethodService implements InputCallbacks {
     private static final String TAG = "QingYuIME";
     private static final boolean DEBUG = false;
+    /**
+     * MacBERT4CSC currently over-corrects correct words (device record:
+     * 尝尝→嚐嚐; host checks: 我们→靓们, 一起→一堙), so keep it out of the
+     * voice pipeline until the model/tokenisation is validated. The class and
+     * asset stay in place for a future opt-in.
+     */
+    private static final boolean VOICE_CONTEXT_CORRECTION_ENABLED = false;
     private static final int MAX_HISTORY = 20;
     private static final float DEFAULT_FLOATING_SCALE = 0.96f;
-    private static final String HAND_PARAM = "mbv2_aug.int8.ncnn.param";
-    private static final String HAND_BIN = "mbv2_aug.int8.ncnn.bin";
-    private static final String HAND_CHARSET = "charset.json";
+    private static final String HAND_MODEL = "ochwpro.onnx";
+    private static final String HAND_CHARSET = "char_index.json";
+    private static final String HAND_LEGACY_PARAM = "mbv2_aug.int8.ncnn.param";
+    private static final String HAND_LEGACY_BIN = "mbv2_aug.int8.ncnn.bin";
+    private static final String HAND_LEGACY_CHARSET = "charset.json";
     private static final String LEARNED_PREFS = "qingyu_learned";
     private static final String LEARNED_ENTRIES = "entries";
     private static final String LEARNED_NEXT = "next_chars";
@@ -104,6 +122,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private ExecutorService dictExecutor;
+    private ExecutorService lmExecutor;
+    private ExecutorService languageDetectorExecutor;
+    private ExecutorService voiceCorrectorExecutor;
+    private ExecutorService voicePunctuationExecutor;
     private ExecutorService handExecutor;
     private ExecutorService translateExecutor;
 
@@ -155,15 +177,37 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private ClipboardManager.OnPrimaryClipChangedListener clipboardListener;
 
     private final Object handLock = new Object();
-    private HCCRRecognizer recognizer;
+    private OchwproRecognizer recognizer;
+    private HCCRRecognizer legacyRecognizer;
+    private ImeLmReranker imeLmReranker;
+    private boolean imeLmInitStarted = false;
+    private volatile boolean imeLmReady = false;
+    private volatile String imeLmError;
+    private FastTextLanguageDetector languageDetector;
+    private boolean languageDetectorInitStarted = false;
+    private volatile boolean languageDetectorReady = false;
+    private MacBertCorrector voiceCorrector;
+    private boolean voiceCorrectorInitStarted = false;
+    private volatile boolean voiceCorrectorReady = false;
+    private VoicePunctuation voicePunctuation;
+    private FallbackPunctuation fallbackPunctuation;
+    private boolean voicePunctuationInitStarted = false;
+    private volatile boolean voicePunctuationReady = false;
+    private boolean voicePunctuationFailureToastShown = false;
+    private final CountDownLatch voicePunctuationLatch = new CountDownLatch(1);
+    private String voiceContextBefore = null;
+    private String voiceContextAfter = null;
     private boolean handInitStarted = false;
     private volatile boolean handReady = false;
     private volatile String handError;
     private final List<Candidate> handCandidates = new ArrayList<>();
     private String handStatus;
+    private String handSelectedModel;
     private byte[] pendingHandGray;
     private int pendingHandW;
     private int pendingHandH;
+    private float[] pendingHandPoints;
+    private int[] pendingHandCounts;
     private long handRequestSeq = 0;
 
     private boolean numericField = false;
@@ -189,8 +233,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private boolean translateScopeSelection;
     private String translateResultText = "";
     private String translateSourceCode = "auto";
+    private String translateTargetCode;
+    private boolean voiceForTranslate;
+    private int voicePunctuationDeleteCount = 1;
     private int translateSeq = 0;
     private final Object translationEngineLock = new Object();
+    private final Object languageDetectorLock = new Object();
     private OpusMtEngine translationEngine;
     private String translationEngineDirection;
     private volatile ZhVariantConverter zhVariantConverter;
@@ -205,7 +253,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private String wubiError;
     private OfflineSpeech offlineSpeech;
     private VoskSpeech voskSpeech;
+    private XAsrSpeech xAsrSpeech;
     private boolean voiceUsingVosk;
+    private boolean voiceUsingXAsr;
     private boolean voiceListening;
     private boolean voiceGestureActive;
     private int voiceGeneration;
@@ -219,6 +269,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private boolean voiceSelectionDisplaced;
     private boolean voicePeriodPending;
     private int voicePeriodPos = -1;
+    private boolean voiceAutoTrailingPending;
+    private int voiceAutoTrailingPos = -1;
+    private int voiceAutoTrailingCount = 1;
 
     private final Runnable learnedFlushRunnable = new Runnable() {
         @Override
@@ -245,11 +298,19 @@ public final class ImeService extends InputMethodService implements InputCallbac
         floatingScale = Prefs.getFloatingScalePercent(this) / 100f;
         reloadCustomEntries();
         dictExecutor = Executors.newSingleThreadExecutor();
+        lmExecutor = Executors.newSingleThreadExecutor();
+        languageDetectorExecutor = Executors.newSingleThreadExecutor();
+        voiceCorrectorExecutor = Executors.newSingleThreadExecutor();
+        voicePunctuationExecutor = Executors.newSingleThreadExecutor();
         handExecutor = Executors.newSingleThreadExecutor();
         translateExecutor = Executors.newSingleThreadExecutor();
         offlineSpeech = new OfflineSpeech(this);
         voskSpeech = new VoskSpeech(this);
+        xAsrSpeech = new XAsrSpeech(this);
         preloadOfflineSpeech();
+        ensureImeLmInit();
+        ensureLanguageDetectorInit();
+        ensureVoicePunctuationInit();
         ClipboardManager cm = clipboardManager();
         if (cm != null) {
             clipboardListener = () -> mainHandler.post(this::onClipboardChanged);
@@ -271,6 +332,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
         cancelVoiceInput();
         flushLearned();
         if (dictExecutor != null) dictExecutor.shutdownNow();
+        if (lmExecutor != null) lmExecutor.shutdownNow();
+        if (languageDetectorExecutor != null) languageDetectorExecutor.shutdownNow();
+        if (voiceCorrectorExecutor != null) voiceCorrectorExecutor.shutdownNow();
+        if (voicePunctuationExecutor != null) voicePunctuationExecutor.shutdownNow();
         if (handExecutor != null) handExecutor.shutdownNow();
         if (translateExecutor != null) translateExecutor.shutdownNow();
         synchronized (translationEngineLock) {
@@ -285,10 +350,39 @@ public final class ImeService extends InputMethodService implements InputCallbac
         }
         if (offlineSpeech != null) offlineSpeech.release();
         if (voskSpeech != null) voskSpeech.release();
+        if (xAsrSpeech != null) xAsrSpeech.release();
+        synchronized (languageDetectorLock) {
+            if (voiceCorrector != null) {
+                try { voiceCorrector.close(); } catch (Throwable ignored) {}
+                voiceCorrector = null;
+            }
+            voiceCorrectorReady = false;
+            if (voicePunctuation != null) {
+                try { voicePunctuation.close(); } catch (Throwable ignored) {}
+                voicePunctuation = null;
+            }
+            if (fallbackPunctuation != null) {
+                try { fallbackPunctuation.close(); } catch (Throwable ignored) {}
+                fallbackPunctuation = null;
+            }
+            voicePunctuationReady = false;
+        }
+        voicePunctuationLatch.countDown();
+        synchronized (languageDetectorLock) {
+            if (languageDetector != null) {
+                try { languageDetector.close(); } catch (Throwable ignored) {}
+                languageDetector = null;
+            }
+            languageDetectorReady = false;
+        }
         synchronized (handLock) {
             if (recognizer != null) {
                 recognizer.close();
                 recognizer = null;
+            }
+            if (legacyRecognizer != null) {
+                legacyRecognizer.close();
+                legacyRecognizer = null;
             }
         }
         super.onDestroy();
@@ -385,6 +479,22 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private void onSharedPreferencesChanged() {
         applyAppearance();
         reloadCustomEntries();
+        String model = Prefs.getHandwritingModel(this);
+        if (handSelectedModel == null) {
+            handSelectedModel = model;
+        } else if (!model.equals(handSelectedModel)) {
+            handSelectedModel = model;
+            handCandidates.clear();
+            handStatus = null;
+            pendingHandGray = null;
+            pendingHandW = 0;
+            pendingHandH = 0;
+            pendingHandPoints = null;
+            pendingHandCounts = null;
+            handRequestSeq++;
+        }
+        if (Prefs.isImeLmEnabled(this)) ensureImeLmInit();
+        ensureVoicePunctuationInit();
         if (view != null) updateCandidatesUi();
     }
 
@@ -822,17 +932,41 @@ public final class ImeService extends InputMethodService implements InputCallbac
         handInitStarted = true;
         if (handExecutor == null) return;
         handExecutor.execute(() -> {
+            HCCRRecognizer old = null;
+            OchwproRecognizer current = null;
+            String legacyError = null;
+            String currentError = null;
             try {
                 HCCRRecognizer.loadNativeLibrary("hccr_jni");
-                HCCRRecognizer r = new HCCRRecognizer(getAssets(), HAND_PARAM, HAND_BIN, HAND_CHARSET);
-                synchronized (handLock) {
-                    recognizer = r;
+                old = new HCCRRecognizer(getAssets(), HAND_LEGACY_PARAM,
+                        HAND_LEGACY_BIN, HAND_LEGACY_CHARSET);
+            } catch (Throwable t) {
+                legacyError = shortError(t);
+                Log.e(TAG, "legacy handwriting init failed", t);
+            }
+            try {
+                current = new OchwproRecognizer(getAssets(), HAND_MODEL, HAND_CHARSET);
+            } catch (Throwable t) {
+                currentError = shortError(t);
+                Log.e(TAG, "ochwpro handwriting init failed", t);
+            }
+            try {
+                if (old == null && current == null) {
+                    throw new IOException(legacyError != null ? legacyError
+                            : (currentError != null ? currentError : "手写模型加载失败"));
                 }
+                synchronized (handLock) {
+                    legacyRecognizer = old;
+                    recognizer = current;
+                }
+                handSelectedModel = Prefs.getHandwritingModel(this);
                 handReady = true;
-                handError = null;
+                handError = legacyError != null ? legacyError : currentError;
                 mainHandler.post(() -> {
                     if (currentPage() == Page.HANDWRITING) {
-                        if (pendingHandGray != null) processPendingHandwriting();
+                        if (pendingHandPoints != null || pendingHandGray != null) {
+                            processPendingHandwriting();
+                        }
                         else updateCandidatesUi();
                     }
                 });
@@ -852,20 +986,70 @@ public final class ImeService extends InputMethodService implements InputCallbac
         return s.length() > 100 ? s.substring(0, 100) : s;
     }
 
+    private static String throwableChain(Throwable t) {
+        if (t == null) return "未知错误";
+        StringBuilder out = new StringBuilder();
+        int depth = 0;
+        Throwable current = t;
+        while (current != null && depth < 4) {
+            if (depth > 0) out.append(" <- ");
+            out.append(current.getClass().getSimpleName());
+            String message = current.getMessage();
+            if (message != null && !message.isEmpty()) out.append(": ").append(message);
+            current = current.getCause();
+            depth++;
+        }
+        return out.toString();
+    }
+
     private void processPendingHandwriting() {
-        if (pendingHandGray == null) return;
-        if (!handReady || recognizer == null) {
+        if (pendingHandPoints == null && pendingHandGray == null) return;
+        if (!handReady || (recognizer == null && legacyRecognizer == null)) {
             updateCandidatesUi();
             return;
         }
-        byte[] gray = pendingHandGray;
-        int w = pendingHandW;
-        int h = pendingHandH;
+        if (Prefs.HANDWRITING_LEGACY.equals(Prefs.getHandwritingModel(this))) {
+            byte[] gray = pendingHandGray;
+            int width = pendingHandW;
+            int height = pendingHandH;
+            pendingHandGray = null;
+            pendingHandW = 0;
+            pendingHandH = 0;
+            pendingHandPoints = null;
+            pendingHandCounts = null;
+            if (legacyRecognizer == null) {
+                handCandidates.clear();
+                handStatus = "旧手写模型不可用";
+                updateCandidatesUi();
+                return;
+            }
+            if (gray == null) return;
+            submitLegacyHandwritingRecognition(gray, width, height);
+            return;
+        }
+        float[] points = pendingHandPoints;
+        int[] counts = pendingHandCounts;
+        if (points == null || counts == null || recognizer == null) {
+            pendingHandGray = null;
+            pendingHandW = 0;
+            pendingHandH = 0;
+            pendingHandPoints = null;
+            pendingHandCounts = null;
+            handCandidates.clear();
+            handStatus = "ochwpro 手写模型不可用";
+            updateCandidatesUi();
+            return;
+        }
+        pendingHandPoints = null;
+        pendingHandCounts = null;
         pendingHandGray = null;
-        submitHandwritingRecognition(gray, w, h);
+        pendingHandW = 0;
+        pendingHandH = 0;
+        submitHandwritingRecognition(points, counts);
     }
 
-    private void submitHandwritingRecognition(final byte[] gray, final int width, final int height) {
+    private void submitLegacyHandwritingRecognition(final byte[] gray, final int width,
+                                                    final int height) {
         final long seq = ++handRequestSeq;
         handCandidates.clear();
         handStatus = "识别中…";
@@ -875,15 +1059,11 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 float[] input = new float[64 * 64];
                 List<HandGuess> results;
                 synchronized (handLock) {
-                    if (recognizer == null) throw new IOException("手写模型未就绪");
-                    if (!recognizer.preprocess(gray, width, height, input)) {
+                    if (legacyRecognizer == null) throw new IOException("旧手写模型未就绪");
+                    if (!legacyRecognizer.preprocess(gray, width, height, input)) {
                         throw new IOException("预处理失败");
                     }
-                    // Average several views of the same normalized glyph
-                    // (original, 1px shifts, slight thickening/thinning). The
-                    // extra passes are cheap and make the candidate order much
-                    // less sensitive to stroke position/weight.
-                    results = recognizeHandEnsemble(recognizer, input);
+                    results = recognizeHandEnsemble(legacyRecognizer, input);
                 }
                 mainHandler.post(() -> {
                     if (currentPage() != Page.HANDWRITING || seq != handRequestSeq) return;
@@ -986,6 +1166,52 @@ public final class ImeService extends InputMethodService implements InputCallbac
         return out;
     }
 
+    private void submitHandwritingRecognition(final float[] points, final int[] counts) {
+        final long seq = ++handRequestSeq;
+        handCandidates.clear();
+        handStatus = "识别中…";
+        updateCandidatesUi();
+        handExecutor.execute(() -> {
+            try {
+                List<HandGuess> results;
+                synchronized (handLock) {
+                    if (recognizer == null) throw new IOException("手写模型未就绪");
+                    OchwproRecognizer.Result[] raw = recognizer.predict(points, counts, 32);
+                    results = new ArrayList<>();
+                    for (OchwproRecognizer.Result item : raw) {
+                        if (item == null || item.text == null || item.text.isEmpty()) continue;
+                        results.add(new HandGuess(item.text, item.probability));
+                    }
+                }
+                mainHandler.post(() -> {
+                    if (currentPage() != Page.HANDWRITING || seq != handRequestSeq) return;
+                    handCandidates.clear();
+                    if (results == null || results.isEmpty()) {
+                        handStatus = "未识别到汉字，请重写";
+                    } else {
+                        handStatus = null;
+                        List<HandGuess> ranked = rerankHandGuesses(results);
+                        int limit = Math.min(16, ranked.size());
+                        for (int i = 0; i < limit; i++) {
+                            HandGuess guess = ranked.get(i);
+                            handCandidates.add(new Candidate(guess.text, 0));
+                        }
+                        if (handCandidates.isEmpty()) handStatus = "未识别到汉字，请重写";
+                    }
+                    updateCandidatesUi();
+                });
+            } catch (Throwable t) {
+                Log.e(TAG, "handwriting recognition failed", t);
+                mainHandler.post(() -> {
+                    if (currentPage() != Page.HANDWRITING || seq != handRequestSeq) return;
+                    handCandidates.clear();
+                    handStatus = "识别失败，请重写";
+                    updateCandidatesUi();
+                });
+            }
+        });
+    }
+
     private List<HandGuess> rerankHandGuesses(List<HandGuess> guesses) {
         if (guesses == null || guesses.size() <= 1) return guesses;
         String before = committedBefore(8);
@@ -1029,6 +1255,56 @@ public final class ImeService extends InputMethodService implements InputCallbac
         updateCandidatesUi();
     }
 
+    private void ensureImeLmInit() {
+        if (imeLmInitStarted || !Prefs.isImeLmEnabled(this)) return;
+        imeLmInitStarted = true;
+        if (lmExecutor == null) return;
+        lmExecutor.execute(() -> {
+            try {
+                ImeLmReranker created = new ImeLmReranker(getAssets(),
+                        "ime-lm-4m.onnx", "ime-lm-vocab.json");
+                synchronized (handLock) {
+                    if (imeLmReranker != null) {
+                        try { imeLmReranker.close(); } catch (Throwable ignored) {}
+                    }
+                    imeLmReranker = created;
+                }
+                imeLmReady = true;
+                imeLmError = null;
+                mainHandler.post(() -> {
+                    Page p = currentPage();
+                    if (p == Page.CN_QWERTY || p == Page.T9 || p == Page.FOURTEEN) {
+                        updateCandidatesUi();
+                    }
+                });
+            } catch (Throwable t) {
+                imeLmError = shortError(t);
+                Log.e(TAG, "ime-lm init failed", t);
+                new VoiceDiagnostics.Record("Java ORT 初始化（4M 重排）")
+                        .field("错误", throwableChain(t))
+                        .save(this);
+            }
+        });
+    }
+
+    private List<Candidate> applyImeLmRerank(List<Candidate> found, String composition) {
+        if (found == null || found.size() < 2 || !Prefs.isImeLmEnabled(this)) return found;
+        if (!imeLmReady) {
+            ensureImeLmInit();
+            return found;
+        }
+        ImeLmReranker reranker;
+        synchronized (handLock) { reranker = imeLmReranker; }
+        if (reranker == null) return found;
+        try {
+            return reranker.rerank(committedBefore(63), found, composition.length());
+        } catch (Throwable t) {
+            imeLmError = shortError(t);
+            Log.e(TAG, "ime-lm rerank failed", t);
+            return found;
+        }
+    }
+
     private void updateCandidatesUi() {
         if (view == null) return;
         nextCharCandidates = Collections.emptyList();
@@ -1070,6 +1346,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
                     if (found.size() > 50) {
                         found = new ArrayList<>(found.subList(0, 50));
                     }
+                    found = applyImeLmRerank(found, composition);
                     currentCandidates = found;
                     view.setCandidates(found, composition,
                             found.isEmpty() ? "无候选，按空格提交原文" : null);
@@ -1453,6 +1730,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
         handCandidates.clear();
         handStatus = null;
         pendingHandGray = null;
+        pendingHandW = 0;
+        pendingHandH = 0;
+        pendingHandPoints = null;
+        pendingHandCounts = null;
         handRequestSeq++;
     }
 
@@ -1637,6 +1918,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
         handCandidates.clear();
         handStatus = null;
         pendingHandGray = null;
+        pendingHandW = 0;
+        pendingHandH = 0;
+        pendingHandPoints = null;
+        pendingHandCounts = null;
         handRequestSeq++;
         if (view != null) view.clearHandwriting();
     }
@@ -2240,6 +2525,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
         handCandidates.clear();
         handStatus = null;
         pendingHandGray = null;
+        pendingHandW = 0;
+        pendingHandH = 0;
+        pendingHandPoints = null;
+        pendingHandCounts = null;
         handRequestSeq++;
         if (view != null) view.clearHandwriting();
         refreshAll();
@@ -2501,6 +2790,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
         handCandidates.clear();
         handStatus = null;
         pendingHandGray = null;
+        pendingHandW = 0;
+        pendingHandH = 0;
+        pendingHandPoints = null;
+        pendingHandCounts = null;
         handRequestSeq++;
         if (view != null) view.clearHandwriting();
         updateCandidatesUi();
@@ -2881,6 +3174,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
         translateSeq++;
         translateBusy = false;
         translateSourceCode = "auto";
+        translateTargetCode = null;
         translateSource = "";
         translateResultText = "";
         refreshAll();
@@ -2890,8 +3184,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private void closeTranslatePage() {
         translateSeq++;
         translateBusy = false;
+        if (voiceForTranslate) cancelOfflineVoice();
         translateSource = "";
         translateSourceCode = "auto";
+        translateTargetCode = null;
         translateResultText = "";
         if (panelPage == Page.TRANSLATE) panelPage = null;
         refreshAll();
@@ -2943,12 +3239,14 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (currentPage() != Page.TRANSLATE || translateBusy) return;
         translateSourceCode = (sourceCode == null || sourceCode.isEmpty())
                 ? "auto" : sourceCode;
+        translateTargetCode = null;
         translateResultText = "";
     }
 
     @Override
     public void onTranslateTarget(String targetCode) {
         if (currentPage() != Page.TRANSLATE || translateBusy) return;
+        translateTargetCode = targetCode;
         if (translateSource == null || translateSource.trim().isEmpty()) {
             if (view != null) view.setTranslateError("没有可翻译的文字");
             return;
@@ -3123,6 +3421,337 @@ public final class ImeService extends InputMethodService implements InputCallbac
         return code;
     }
 
+    private void ensureVoiceCorrectorInit() {
+        if (voiceCorrectorInitStarted) return;
+        voiceCorrectorInitStarted = true;
+        if (voiceCorrectorExecutor == null) return;
+        voiceCorrectorExecutor.execute(() -> {
+            MacBertCorrector created = null;
+            try {
+                created = new MacBertCorrector(this);
+                synchronized (languageDetectorLock) {
+                    voiceCorrector = created;
+                    voiceCorrectorReady = true;
+                }
+            } catch (Throwable t) {
+                Log.e(TAG, "voice context correction init failed", t);
+                new VoiceDiagnostics.Record("MacBERT 初始化")
+                        .field("错误", throwableChain(t))
+                        .save(this);
+            }
+        });
+    }
+
+    private String correctVoiceWithContext(String text) {
+        if (text == null || text.isEmpty()) return text;
+        if (!voiceCorrectorReady) {
+            ensureVoiceCorrectorInit();
+            return text;
+        }
+        MacBertCorrector corrector;
+        synchronized (languageDetectorLock) { corrector = voiceCorrector; }
+        if (corrector == null) return text;
+        try {
+            String contextBefore = voiceContextBefore != null
+                    ? voiceContextBefore : committedBefore(96);
+            String contextAfter = voiceContextAfter != null
+                    ? voiceContextAfter : committedAfter(64);
+            String corrected = corrector.correct(text, contextBefore, contextAfter);
+            return VoiceText.hasSpokenContent(corrected) ? corrected : text;
+        } catch (Throwable t) {
+            Log.w(TAG, "voice context correction failed", t);
+            return text;
+        }
+    }
+
+    private void ensureVoicePunctuationInit() {
+        if (voicePunctuationInitStarted) return;
+        voicePunctuationInitStarted = true;
+        if (voicePunctuationExecutor == null) return;
+        voicePunctuationExecutor.execute(() -> {
+            boolean ready = false;
+            String fireRedNote = "未尝试";
+            String selfTestNote = "";
+            try {
+                VoicePunctuation created = new VoicePunctuation(this);
+                String selfTest = created.punctuate("今天天气很好我们去公园吧");
+                selfTestNote = selfTest == null ? "" : selfTest;
+                if (selfTest == null || !selfTest.contains("，")) {
+                    try { created.close(); } catch (Throwable ignored) {}
+                    throw new IllegalStateException("FireRedPunc 自检未产生标点");
+                }
+                synchronized (languageDetectorLock) {
+                    voicePunctuation = created;
+                    voicePunctuationReady = true;
+                }
+                ready = true;
+                fireRedNote = "成功";
+            } catch (Throwable t) {
+                fireRedNote = "失败：" + throwableChain(t);
+                Log.e(TAG, "FireRedPunc init/self-test failed, trying ct-punc fallback", t);
+            }
+            // Always keep the ct-punc fallback ready: some devices pass the
+            // FireRedPunc load/self-test but produce no labels for particular
+            // text. It is only used when FireRedPunc returns no punctuation.
+            String ctNote = "未尝试";
+            try {
+                FallbackPunctuation fallback = new FallbackPunctuation(this);
+                synchronized (languageDetectorLock) {
+                    fallbackPunctuation = fallback;
+                    voicePunctuationReady = true;
+                }
+                ready = true;
+                ctNote = "成功";
+            } catch (Throwable t) {
+                ctNote = "失败：" + throwableChain(t);
+                Log.e(TAG, "ct-punc fallback init failed", t);
+            }
+            VoiceDiagnostics.Record initRecord =
+                    new VoiceDiagnostics.Record("标点模型初始化");
+            initRecord.field("FireRed", fireRedNote)
+                    .field("FireRed自检", selfTestNote)
+                    .field("ct-punc", ctNote)
+                    .field("可用于补标点", ready);
+            if (ready) {
+                // The correction model is loaded only after punctuation has
+                // secured its memory/runtime.
+                if (VOICE_CONTEXT_CORRECTION_ENABLED) {
+                    ensureVoiceCorrectorInit();
+                    initRecord.field("MacBERT", "已启动加载");
+                } else {
+                    initRecord.field("MacBERT", "已停用（会误改正确文字）");
+                }
+            } else if (!voicePunctuationFailureToastShown) {
+                voicePunctuationFailureToastShown = true;
+                mainHandler.post(() -> toast("语音标点模型加载失败"));
+            }
+            initRecord.save(this);
+            voicePunctuationLatch.countDown();
+        });
+    }
+
+    private String voicePunctuationStatus() {
+        boolean fireRed;
+        boolean ctPunc;
+        synchronized (languageDetectorLock) {
+            fireRed = voicePunctuation != null;
+            ctPunc = fallbackPunctuation != null;
+        }
+        return "FireRed=" + (fireRed ? "就绪" : "无")
+                + "，ct-punc=" + (ctPunc ? "就绪" : "无")
+                + "，ready=" + (voicePunctuationReady ? "是" : "否");
+    }
+
+    private String punctuateVoiceText(String text, VoiceDiagnostics.Record diag) {
+        if (text == null || text.isEmpty()) return text;
+        if (!voicePunctuationReady) {
+            ensureVoicePunctuationInit();
+            try {
+                // The first final voice result can arrive while the 102MB
+                // punctuation model is still being extracted/loaded. Keep the
+                // live preview on screen and give it a chance to finish.
+                voicePunctuationLatch.await(8, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            if (!voicePunctuationReady) {
+                diag.field("标点模型", "未就绪（等待 8 秒后仍未加载）");
+                toast("语音标点模型未就绪");
+                return text;
+            }
+        }
+        VoicePunctuation p;
+        FallbackPunctuation fallback;
+        synchronized (languageDetectorLock) {
+            p = voicePunctuation;
+            fallback = fallbackPunctuation;
+        }
+        if (p == null && fallback == null) {
+            diag.field("标点模型", "无可用模型");
+            return text;
+        }
+        String restored = p != null ? p.punctuate(text) : fallback.punctuate(text);
+        String source = p != null ? "FireRed" : "ct-punc";
+        if (restored == null || restored.isEmpty()) restored = text;
+        if (p != null && fallback != null && !hasInternalPunctuation(restored)) {
+            String alt = fallback.punctuate(text);
+            if (alt != null && hasInternalPunctuation(alt)) {
+                restored = alt;
+                source = "ct-punc（FireRed 无内部标点，兜底采用）";
+            }
+        }
+        diag.field("标点模型", source);
+        diag.field("模型是否改动文本", !restored.equals(text));
+        return restored;
+    }
+
+    private static boolean hasInternalPunctuation(String text) {
+        if (text == null) return false;
+        int lastContent = -1;
+        for (int i = 0; i < text.length(); i++) {
+            if (!isPunctuationChar(text.charAt(i)) && !Character.isWhitespace(text.charAt(i))) {
+                lastContent = i;
+            }
+        }
+        if (lastContent < 0) return false;
+        for (int i = 0; i < lastContent; i++) {
+            if (isPunctuationChar(text.charAt(i))) return true;
+        }
+        return false;
+    }
+
+    private static boolean isPunctuationChar(char c) {
+        return c == '，' || c == '。' || c == '？' || c == '！' || c == '、'
+                || c == '；' || c == '：' || c == ',' || c == '.' || c == '?'
+                || c == '!' || c == ';' || c == ':';
+    }
+
+    private static final class BoundaryResult {
+        static final BoundaryResult NONE = new BoundaryResult("", false, -1, 0);
+        final String prefix;
+        final boolean deletePrevious;
+        final int previousPos;
+        final int previousCount;
+
+        BoundaryResult(String prefix, boolean deletePrevious, int previousPos, int previousCount) {
+            this.prefix = prefix == null ? "" : prefix;
+            this.deletePrevious = deletePrevious;
+            this.previousPos = previousPos;
+            this.previousCount = previousCount;
+        }
+    }
+
+    private static boolean isTrailingPunctuationAt(String text, int pos, int count) {
+        if (text == null || pos < 0 || count <= 0 || pos + count > text.length()) return false;
+        if (!isPunctuationChar(text.charAt(pos))) return false;
+        for (int i = 1; i < count; i++) {
+            char c = text.charAt(pos + i);
+            if (c != ' ' && c != '\t') return false;
+        }
+        return true;
+    }
+
+    private BoundaryResult addVoiceBoundaryPunctuation(String text, VoiceDiagnostics.Record diag,
+                                                       int previousAutoPos,
+                                                       int previousAutoCount) {
+        if (text == null || text.isEmpty()) {
+            diag.field("边界处理", "当前文本为空");
+            return BoundaryResult.NONE;
+        }
+        String before = voiceContextBefore != null
+                ? voiceContextBefore : committedBefore(200000);
+        if (before == null) before = "";
+        boolean reviseAuto = previousAutoCount > 0
+                && isTrailingPunctuationAt(before, previousAutoPos, previousAutoCount);
+        String beforeModel = before;
+        if (reviseAuto) {
+            beforeModel = before.substring(0, before.length() - previousAutoCount);
+        }
+        int end = beforeModel.length();
+        while (end > 0 && (beforeModel.charAt(end - 1) == ' '
+                || beforeModel.charAt(end - 1) == '\t')) {
+            end--;
+        }
+        beforeModel = beforeModel.substring(0, end);
+        if (beforeModel.isEmpty()) {
+            diag.field("边界处理", reviseAuto ? "自动标点前无前文" : "无前文");
+            return BoundaryResult.NONE;
+        }
+        if (beforeModel.endsWith("\n") || beforeModel.endsWith("\r")) {
+            diag.field("边界处理", "前文以换行结尾，跳过");
+            return BoundaryResult.NONE;
+        }
+        if (VoiceText.endsWithPunctuation(beforeModel)) {
+            diag.field("边界处理", reviseAuto ? "自动标点前已有标点，保留" : "前文已有标点，跳过");
+            return BoundaryResult.NONE;
+        }
+        if (!text.isEmpty() && isPunctuationChar(text.charAt(0))) {
+            if (reviseAuto) {
+                diag.field("边界处理", "当前文本以标点开头，删掉上一句自动标点");
+                return new BoundaryResult("", true, previousAutoPos, previousAutoCount);
+            }
+            diag.field("边界处理", "结果已以标点开头");
+            return BoundaryResult.NONE;
+        }
+        if (!voicePunctuationReady) {
+            diag.field("边界处理", "模型未就绪，等待加载");
+            ensureVoicePunctuationInit();
+            try {
+                voicePunctuationLatch.await(8, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            if (!voicePunctuationReady) {
+                diag.field("边界处理", "模型等待超时");
+                return BoundaryResult.NONE;
+            }
+        }
+        VoicePunctuation p;
+        FallbackPunctuation fallback;
+        synchronized (languageDetectorLock) {
+            p = voicePunctuation;
+            fallback = fallbackPunctuation;
+        }
+        if (p == null && fallback == null) {
+            diag.field("边界处理", "无可用模型");
+            return BoundaryResult.NONE;
+        }
+        String tail = beforeModel.length() > 160
+                ? beforeModel.substring(beforeModel.length() - 160) : beforeModel;
+        String punctuation = "";
+        String source = "";
+        if (p != null) {
+            String got = p.boundaryPunctuation(tail, text);
+            if (got != null && !got.isEmpty()) {
+                punctuation = got;
+                source = "FireRedPunc";
+            }
+        }
+        if (punctuation.isEmpty() && fallback != null) {
+            String got = fallback.boundaryPunctuation(tail, text);
+            if (got != null && !got.isEmpty()) {
+                punctuation = got;
+                source = "ct-punc";
+            }
+        }
+        diag.field("边界模型", source.isEmpty() ? "未判定" : source);
+        if (reviseAuto) {
+            String old = String.valueOf(before.charAt(previousAutoPos));
+            if (punctuation.isEmpty()) {
+                diag.field("边界处理", "删掉上一句自动标点「" + old + "」（模型判定不需要）");
+                return new BoundaryResult("", true, previousAutoPos, previousAutoCount);
+            }
+            diag.field("边界处理", "用「" + punctuation + "」替换上一句自动标点「" + old
+                    + "」（" + source + "）");
+            return new BoundaryResult(punctuation, true, previousAutoPos, previousAutoCount);
+        }
+        diag.field("边界处理", punctuation.isEmpty()
+                ? "未补（模型判定不需要）"
+                : "补「" + punctuation + "」（" + source + "）");
+        return new BoundaryResult(punctuation, false, -1, 0);
+    }
+
+    private void ensureLanguageDetectorInit() {
+        if (languageDetectorInitStarted) return;
+        languageDetectorInitStarted = true;
+        if (languageDetectorExecutor == null) return;
+        languageDetectorExecutor.execute(() -> {
+            FastTextLanguageDetector created = null;
+            try {
+                created = new FastTextLanguageDetector(getAssets());
+                synchronized (languageDetectorLock) {
+                    languageDetector = created;
+                    languageDetectorReady = true;
+                }
+            } catch (Throwable t) {
+                Log.e(TAG, "language detector init failed", t);
+                new VoiceDiagnostics.Record("Java ORT 初始化（语言检测）")
+                        .field("错误", throwableChain(t))
+                        .save(this);
+            }
+        });
+    }
+
     private String detectTranslationLanguage(String text) {
         boolean han = false;
         boolean kana = false;
@@ -3151,6 +3780,16 @@ public final class ImeService extends InputMethodService implements InputCallbac
             return "zh-Hans";
         }
         if (cyrillic) return "ru";
+        FastTextLanguageDetector detector;
+        synchronized (languageDetectorLock) { detector = languageDetector; }
+        if (detector != null && languageDetectorReady) {
+            try {
+                String detected = detector.detectLatin(text);
+                if (detected != null && !detected.isEmpty()) return detected;
+            } catch (Throwable t) {
+                Log.w(TAG, "language detector failed", t);
+            }
+        }
         return "en";
     }
 
@@ -3274,6 +3913,28 @@ public final class ImeService extends InputMethodService implements InputCallbac
     }
 
     @Override
+    public void onTranslateVoiceStart() {
+        if (currentPage() != Page.TRANSLATE || translateBusy) return;
+        startVoiceGesture(true);
+    }
+
+    @Override
+    public void onTranslateVoiceEnd() {
+        if (!voiceForTranslate) return;
+        if (voiceGestureActive) voiceGestureActive = false;
+        voicePendingAction = VoicePanelView.ACTION_NONE;
+        if (!voiceListening) return;
+        if (voiceUsingXAsr) {
+            if (xAsrSpeech != null) xAsrSpeech.stop();
+        } else if (voiceUsingVosk) {
+            if (voskSpeech != null) voskSpeech.stop();
+        } else if (offlineSpeech != null) {
+            offlineSpeech.stop();
+        }
+        if (view != null) view.setTranslateVoiceStatus("正在识别…");
+    }
+
+    @Override
     public void onOpenSettings() {
         cancelVoiceInput();
         Intent intent = new Intent(this, SettingsActivity.class);
@@ -3286,6 +3947,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
     // ------------------------------------------------------------------
 
     private void preloadOfflineSpeech() {
+        if (Prefs.VOICE_ENGINE_XASR.equals(Prefs.getVoiceEngine(this))) {
+            if (xAsrSpeech != null) xAsrSpeech.preload();
+            return;
+        }
         VoiceSelection selection = VoiceSelection.resolve(this, englishMode);
         if (selection.error != null) return;
         if (selection.senseVoice) {
@@ -3297,22 +3962,42 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     @Override
     public void onVoiceStart() {
+        startVoiceGesture(false);
+    }
+
+    private void startVoiceGesture(boolean forTranslate) {
         if (voiceGestureActive || voiceListening) return;
-        clearVoicePeriodPending();
+        clearVoicePeriodReplacementOnly();
+        String voiceKeyHint = forTranslate ? "语音键" : "空格";
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
-            toast("请先允许麦克风权限，返回后再次长按空格");
+            toast("请先允许麦克风权限，返回后再次按住" + voiceKeyHint);
             Intent intent = new Intent(this, VoicePermissionActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
             return;
         }
-        VoiceSelection selection = VoiceSelection.resolve(this, englishMode);
-        if (selection.error != null) {
+        final boolean useXAsr = Prefs.VOICE_ENGINE_XASR.equals(
+                Prefs.getVoiceEngine(this));
+        VoiceSelection selection = useXAsr ? null
+                : VoiceSelection.resolve(this, englishMode);
+        if (!useXAsr && selection.error != null) {
             toast(selection.error);
             return;
         }
-        if (selection.senseVoice) {
+        if (useXAsr) {
+            if (xAsrSpeech == null) return;
+            if (!xAsrSpeech.isReady()) {
+                xAsrSpeech.preload();
+                String error = xAsrSpeech.getLastError();
+                if (error != null && !error.isEmpty()) {
+                    toast("X-ASR 语音不可用：" + error);
+                } else {
+                    toast("X-ASR 模型正在加载，请稍候再按住" + voiceKeyHint);
+                }
+                return;
+            }
+        } else if (selection.senseVoice) {
             if (offlineSpeech == null) return;
             if (!offlineSpeech.isReady(selection.senseVoiceHint)) {
                 offlineSpeech.preload(selection.senseVoiceHint);
@@ -3320,7 +4005,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 if (error != null && !error.isEmpty()) {
                     toast("离线语音不可用：" + error);
                 } else {
-                    toast("离线语音模型正在加载，请稍候再长按空格");
+                    toast("离线语音模型正在加载，请稍候再按住" + voiceKeyHint);
                 }
                 return;
             }
@@ -3333,23 +4018,34 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 if (error != null && !error.isEmpty()) {
                     toast("离线语音不可用：" + error);
                 } else {
-                    toast("语音模型正在加载，请稍候再长按空格");
+                    toast("语音模型正在加载，请稍候再按住" + voiceKeyHint);
                 }
                 return;
             }
         }
-        finalizeCompositionForModeSwitch();
-        updateCandidatesUi();
-        dismissClipboardSuggestion();
-        clearVoicePeriodPending();
-        beginVoiceLiveSession();
-        voiceGestureActive = true;
-        voicePendingAction = VoicePanelView.ACTION_NONE;
-        if (view != null) view.showVoicePanel();
+        if (forTranslate) {
+            dismissClipboardSuggestion();
+            clearVoicePeriodReplacementOnly();
+            beginVoiceLiveSession();
+            voiceGestureActive = true;
+            voicePendingAction = VoicePanelView.ACTION_NONE;
+            voiceForTranslate = true;
+            if (view != null) view.setTranslateVoiceStatus("正在听…");
+        } else {
+            finalizeCompositionForModeSwitch();
+            updateCandidatesUi();
+            dismissClipboardSuggestion();
+            clearVoicePeriodReplacementOnly();
+            beginVoiceLiveSession();
+            voiceGestureActive = true;
+            voicePendingAction = VoicePanelView.ACTION_NONE;
+            voiceForTranslate = false;
+            if (view != null) view.showVoicePanel();
+        }
         startOfflineVoice(selection);
     }
 
-    private final class VoiceCallbacks implements OfflineSpeech.Listener, VoskSpeech.Listener {
+    private final class VoiceCallbacks implements OfflineSpeech.Listener, VoskSpeech.Listener, XAsrSpeech.Listener {
         private final int gen;
 
         VoiceCallbacks(int gen) {
@@ -3374,11 +4070,26 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     private void startOfflineVoice(VoiceSelection selection) {
         final int gen = ++voiceGeneration;
+        final boolean useXAsr = Prefs.VOICE_ENGINE_XASR.equals(
+                Prefs.getVoiceEngine(this));
         voiceListening = true;
-        voiceUsingVosk = !selection.senseVoice;
+        voiceUsingVosk = !useXAsr && selection != null && !selection.senseVoice;
+        voiceUsingXAsr = useXAsr;
+        String engine = useXAsr ? "X-ASR"
+                : (voiceUsingVosk ? "Vosk" : "SenseVoice");
+        boolean autoPunctuation = Prefs.isVoiceAutoPunctuationEnabled(this);
+        VoiceDiagnostics.Record startRecord = new VoiceDiagnostics.Record("语音开始");
+        startRecord.field("gen", gen)
+                .field("引擎", engine)
+                .field("自动标点", autoPunctuation ? "开" : "关")
+                .field("标点模型", voicePunctuationStatus())
+                .field("边界检查", "每次")
+                .field("上句自动标点", voiceAutoTrailingPending ? "有" : "无");
         VoiceCallbacks callbacks = new VoiceCallbacks(gen);
         boolean started;
-        if (selection.senseVoice) {
+        if (useXAsr) {
+            started = xAsrSpeech != null && xAsrSpeech.start(callbacks);
+        } else if (selection.senseVoice) {
             started = offlineSpeech.start(selection.senseVoiceHint, callbacks);
         } else {
             started = voskSpeech.start(selection.modelDir.getAbsolutePath(), callbacks);
@@ -3386,13 +4097,24 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (!started) {
             voiceListening = false;
             voiceGestureActive = false;
+            voiceForTranslate = false;
             finishVoiceLiveSession(true);
             if (view != null) view.hideVoicePanel();
-            String error = selection.senseVoice
-                    ? offlineSpeech.getLastError() : voskSpeech.getLastError();
+            String error;
+            if (useXAsr) {
+                error = xAsrSpeech == null ? "X-ASR 引擎未初始化" : xAsrSpeech.getLastError();
+            } else {
+                error = selection.senseVoice
+                        ? offlineSpeech.getLastError() : voskSpeech.getLastError();
+            }
+            startRecord.field("启动", "失败").field("错误", error);
+            startRecord.save(this);
             toast(error == null || error.isEmpty() ? "离线语音启动失败"
                     : "离线语音不可用：" + error);
             updateCandidatesUi();
+        } else {
+            startRecord.field("启动", "成功");
+            startRecord.save(this);
         }
     }
 
@@ -3417,14 +4139,18 @@ public final class ImeService extends InputMethodService implements InputCallbac
             return;
         }
         voicePendingAction = action;
-        if (!voiceListening || (voiceUsingVosk ? voskSpeech == null : offlineSpeech == null)) {
+        boolean engineMissing = voiceUsingXAsr ? xAsrSpeech == null
+                : (voiceUsingVosk ? voskSpeech == null : offlineSpeech == null);
+        if (!voiceListening || engineMissing) {
             if (action == VoicePanelView.ACTION_NEWLINE) {
                 finishVoiceLiveSessionWithNewline();
                 updateCandidatesUi();
             }
             return;
         }
-        if (voiceUsingVosk) {
+        if (voiceUsingXAsr) {
+            xAsrSpeech.stop();
+        } else if (voiceUsingVosk) {
             voskSpeech.stop();
         } else {
             offlineSpeech.stop();
@@ -3452,21 +4178,67 @@ public final class ImeService extends InputMethodService implements InputCallbac
         voiceGeneration++;
         if (offlineSpeech != null) offlineSpeech.cancel();
         if (voskSpeech != null) voskSpeech.cancel();
+        if (xAsrSpeech != null) xAsrSpeech.cancel();
         finishVoiceLiveSession(true);
         voiceListening = false;
+        voiceForTranslate = false;
         voicePendingAction = VoicePanelView.ACTION_NONE;
+    }
+
+    /**
+     * If the engine finished without usable final text (or a shorter prefix)
+     * while live partials were already shown, keep the last partial instead of
+     * clearing everything the user saw.
+     */
+    private String keepVoicePartial(String text) {
+        String partial = voicePartialText;
+        if (!VoiceText.hasSpokenContent(partial)) return text;
+        if (!VoiceText.hasSpokenContent(text)) return partial;
+        if (text.length() < partial.length() && partial.startsWith(text)) return partial;
+        return text;
     }
 
     private void finishOfflineVoiceResult(int gen, String text) {
         if (gen != voiceGeneration) return;
+        boolean forTranslate = voiceForTranslate;
+        voiceForTranslate = false;
         int action = voicePendingAction;
         voicePendingAction = VoicePanelView.ACTION_NONE;
+        String engine = voiceUsingXAsr ? "X-ASR"
+                : (voiceUsingVosk ? "Vosk" : "SenseVoice");
+        boolean autoPunctuation = Prefs.isVoiceAutoPunctuationEnabled(this);
+        boolean previousAutoTrailing = voiceAutoTrailingPending;
+        int previousAutoTrailingPos = voiceAutoTrailingPos;
+        int previousAutoTrailingCount = voiceAutoTrailingCount;
+        String lastPartial = voicePartialText;
+        VoiceDiagnostics.Record diag = new VoiceDiagnostics.Record("语音结果");
+        diag.field("gen", gen)
+                .field("引擎", engine)
+                .field("自动标点", autoPunctuation ? "开" : "关")
+                .field("标点模型", voicePunctuationStatus())
+                .field("动作", voiceActionLabel(action))
+                .field("边界检查", "每次")
+                .field("上句自动标点", previousAutoTrailing ? "有" : "无")
+                .field("最后预览", lastPartial);
         voiceListening = false;
+        voiceUsingXAsr = false;
+        voiceUsingVosk = false;
         clearVoicePeriodPending();
         if (text == null) text = "";
         text = text.trim();
         if (!VoiceText.hasSpokenContent(text)) text = "";
+        String rawText = text;
+        text = keepVoicePartial(text);
+        diag.field("识别原文", rawText)
+                .field("保留预览", !text.equals(rawText));
         if (text.isEmpty()) {
+            diag.field("结果", "空").save(this);
+            if (forTranslate) {
+                finishVoiceLiveSession(false);
+                if (view != null) view.setTranslateError("没听清，请再说一次");
+                updateCandidatesUi();
+                return;
+            }
             if (action == VoicePanelView.ACTION_NEWLINE) {
                 finishVoiceLiveSessionWithNewline();
                 updateCandidatesUi();
@@ -3477,9 +4249,59 @@ public final class ImeService extends InputMethodService implements InputCallbac
             }
             return;
         }
+        String beforeAutoPunctuation = text;
+        if (autoPunctuation) {
+            text = punctuateVoiceText(text, diag);
+            diag.field("标点处理", "开：整段补标点；边界模型仍运行");
+        } else {
+            diag.field("标点处理", "关闭：跳过整段标点，仅检查与上一句衔接处");
+        }
+        BoundaryResult boundary = addVoiceBoundaryPunctuation(text, diag,
+                previousAutoTrailing ? previousAutoTrailingPos : -1,
+                previousAutoTrailing ? previousAutoTrailingCount : 0);
+        if (VOICE_CONTEXT_CORRECTION_ENABLED) {
+            String beforeCorrection = text;
+            text = correctVoiceWithContext(text);
+            if (!text.equals(beforeCorrection)) diag.field("纠错后", text);
+        } else {
+            diag.field("纠错", "停用（MacBERT 会误改正确文字）");
+        }
+        text = VoiceText.collapseRepeatedPunctuation(text);
+        text = VoiceText.normalizePunctuationSpacing(text);
+        // Keep the live composing preview visible during the heavier final
+        // correction/punctuation pass, then replace it once. Clearing it
+        // before the pass made the whole text flash away and come back.
         finishVoiceLiveSession(false);
+        if (boundary.deletePrevious) {
+            if (forTranslate) {
+                diag.field("边界删除", "翻译模式：不改动上一句自动标点");
+                boundary = BoundaryResult.NONE;
+            } else if (!deleteVoiceTrailingPunctuation(
+                    boundary.previousPos, boundary.previousCount, diag)) {
+                boundary = BoundaryResult.NONE;
+            }
+        }
+        if (!boundary.prefix.isEmpty()) {
+            text = VoiceText.normalizePunctuationSpacing(
+                    VoiceText.collapseRepeatedPunctuation(boundary.prefix + text));
+        }
+        if (forTranslate) {
+            translateSource = text;
+            translateScopeSelection = false;
+            translateSourceCode = "auto";
+            translateResultText = "";
+            if (view != null) view.setTranslateVoiceSource(text);
+            String target = translateTargetCode;
+            if (target != null && !target.isEmpty()) {
+                onTranslateTarget(target);
+            }
+            diag.field("翻译原文", text).save(this);
+            updateCandidatesUi();
+            return;
+        }
         String before = committedBefore(8);
         if (action == VoicePanelView.ACTION_TRANSLATE) {
+            diag.field("最终提交", text).save(this);
             commitAndSelect(text);
             learnNextChars(before, text);
             updateCandidatesUi();
@@ -3487,24 +4309,65 @@ public final class ImeService extends InputMethodService implements InputCallbac
             return;
         }
         String commitText = action == VoicePanelView.ACTION_NONE
-                ? VoiceText.addCommaIfNeeded(text, englishMode) : text;
+                ? (autoPunctuation
+                ? VoiceText.addCommaIfNeeded(text, englishMode) : text) : text;
+        boolean autoTrailingPunctuation = autoPunctuation
+                && !VoiceText.endsWithPunctuation(beforeAutoPunctuation)
+                && VoiceText.endsWithPunctuation(commitText);
+        diag.field("最终提交", commitText).save(this);
         commitDirect(commitText);
         learnNextChars(before, commitText);
         if (action == VoicePanelView.ACTION_NEWLINE) {
             commitDirect("\n");
         } else {
             armVoicePeriodReplacement(commitText);
+            armVoiceAutoTrailing(commitText, autoTrailingPunctuation);
         }
         updateCandidatesUi();
     }
 
+    private static String voiceActionLabel(int action) {
+        if (action == VoicePanelView.ACTION_TRANSLATE) return "翻译";
+        if (action == VoicePanelView.ACTION_NEWLINE) return "换行";
+        if (action == VoicePanelView.ACTION_CANCEL) return "取消";
+        return "直接输入";
+    }
+
     private void finishOfflineVoiceError(int gen, String message) {
         if (gen != voiceGeneration) return;
+        String engine = voiceUsingXAsr ? "X-ASR"
+                : (voiceUsingVosk ? "Vosk" : "SenseVoice");
+        VoiceDiagnostics.Record diag = new VoiceDiagnostics.Record("语音错误");
+        diag.field("gen", gen)
+                .field("引擎", engine)
+                .field("自动标点", Prefs.isVoiceAutoPunctuationEnabled(this) ? "开" : "关")
+                .field("标点模型", voicePunctuationStatus())
+                .field("错误", message)
+                .field("预览", voicePartialText);
+        if (VoiceText.hasSpokenContent(voicePartialText)) {
+            diag.field("处理", "改用预览文本").save(this);
+            finishOfflineVoiceResult(gen, voicePartialText);
+            return;
+        }
+        diag.field("处理", "丢弃").save(this);
+        boolean forTranslate = voiceForTranslate;
+        voiceForTranslate = false;
         voiceListening = false;
+        voiceUsingXAsr = false;
+        voiceUsingVosk = false;
         int action = voicePendingAction;
         voicePendingAction = VoicePanelView.ACTION_NONE;
-        clearVoicePeriodPending();
+        clearVoicePeriodReplacementOnly();
         if (view != null) view.hideVoicePanel();
+        if (forTranslate) {
+            if (view != null) {
+                view.setTranslateError(message == null || message.isEmpty()
+                        ? "语音识别失败" : message);
+            }
+            finishVoiceLiveSession(false);
+            updateCandidatesUi();
+            return;
+        }
         if (action == VoicePanelView.ACTION_NEWLINE) {
             finishVoiceLiveSessionWithNewline();
             updateCandidatesUi();
@@ -3519,6 +4382,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
         voiceLiveEnabled = false;
         voiceComposingActive = false;
         voicePartialText = "";
+        voiceContextBefore = committedBefore(200000);
+        voiceContextAfter = committedAfter(64);
         voiceSelectionText = null;
         voiceSelectionStart = -1;
         voiceSelectionEnd = -1;
@@ -3543,6 +4408,11 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (text == null || text.isEmpty()) return;
         text = text.trim();
         if (text.isEmpty() || text.equals(voicePartialText)) return;
+        if (voiceForTranslate) {
+            voicePartialText = text;
+            if (view != null) view.setTranslateVoicePartial(text);
+            return;
+        }
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         try {
@@ -3586,6 +4456,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
         voiceSelectionStart = -1;
         voiceSelectionEnd = -1;
         voiceSelectionDisplaced = false;
+        voiceContextBefore = null;
+        voiceContextAfter = null;
     }
 
     private void finishVoiceLiveSessionWithNewline() {
@@ -3600,28 +4472,111 @@ public final class ImeService extends InputMethodService implements InputCallbac
         try { ic.commitText("\n", 1); } catch (RuntimeException ignored) {}
     }
 
-    /** Remember a trailing sentence period so the next chosen punctuation can replace it. */
+    /**
+     * Remember the punctuation that voice input added at the end (the auto
+     * comma, or a sentence period from the model) so the next chosen
+     * punctuation can replace it. English auto-comma includes a trailing
+     * space, so remember how many characters to remove.
+     */
     private void armVoicePeriodReplacement(String text) {
         clearVoicePeriodPending();
         if (text == null || text.isEmpty()) return;
-        char last = text.charAt(text.length() - 1);
-        if (last != '。' && last != '.' && last != '．') return;
+        int deleteCount = 1;
+        char end = text.charAt(text.length() - 1);
+        if (end == ' ' && text.length() >= 2) {
+            char prev = text.charAt(text.length() - 2);
+            if (prev == ',' || prev == '，') {
+                end = prev;
+                deleteCount = 2;
+            } else {
+                return;
+            }
+        }
+        if (end != '。' && end != '.' && end != '．'
+                && end != '，' && end != ',') {
+            return;
+        }
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         CharSequence before = ic.getTextBeforeCursor(200000, 0);
-        if (before == null || before.length() == 0) return;
-        voicePeriodPos = before.length() - 1;
+        if (before == null || before.length() < deleteCount) return;
+        voicePeriodPos = before.length() - deleteCount;
+        voicePunctuationDeleteCount = deleteCount;
         voicePeriodPending = true;
     }
 
-    private void clearVoicePeriodPending() {
+    /** Remember punctuation added by the whole-sentence model at the end of this result. */
+    private void armVoiceAutoTrailing(String text, boolean autoTrailing) {
+        voiceAutoTrailingPending = false;
+        voiceAutoTrailingPos = -1;
+        voiceAutoTrailingCount = 1;
+        if (!autoTrailing || text == null || text.isEmpty()) return;
+        int end = text.length();
+        while (end > 0 && (text.charAt(end - 1) == ' ' || text.charAt(end - 1) == '\t')) end--;
+        if (end <= 0 || !isPunctuationChar(text.charAt(end - 1))) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        CharSequence before = ic.getTextBeforeCursor(200000, 0);
+        if (before == null) return;
+        int count = text.length() - end + 1;
+        int pos = before.length() - count;
+        if (pos < 0) return;
+        if (!isTrailingPunctuationAt(before.toString(), pos, count)) return;
+        voiceAutoTrailingPending = true;
+        voiceAutoTrailingPos = pos;
+        voiceAutoTrailingCount = count;
+    }
+
+    private boolean deleteVoiceTrailingPunctuation(int pos, int count,
+                                                  VoiceDiagnostics.Record diag) {
+        if (pos < 0 || count <= 0) return false;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) {
+            diag.field("边界删除", "无输入连接");
+            return false;
+        }
+        CharSequence selected = ic.getSelectedText(0);
+        if (selected != null && selected.length() > 0) {
+            diag.field("边界删除", "存在选区");
+            return false;
+        }
+        CharSequence before = ic.getTextBeforeCursor(200000, 0);
+        if (before == null || before.length() != pos + count) {
+            diag.field("边界删除", "前文长度变化");
+            return false;
+        }
+        String field = before.toString();
+        if (!isTrailingPunctuationAt(field, pos, count)) {
+            diag.field("边界删除", "标点已变化");
+            return false;
+        }
+        try {
+            ic.deleteSurroundingText(count, 0);
+            diag.field("边界删除", "已删掉自动标点 " + count + " 字符");
+            return true;
+        } catch (RuntimeException e) {
+            diag.field("边界删除", "删除失败");
+            return false;
+        }
+    }
+
+    private void clearVoicePeriodReplacementOnly() {
         voicePeriodPending = false;
         voicePeriodPos = -1;
+        voicePunctuationDeleteCount = 1;
+    }
+
+    private void clearVoicePeriodPending() {
+        clearVoicePeriodReplacementOnly();
+        voiceAutoTrailingPending = false;
+        voiceAutoTrailingPos = -1;
+        voiceAutoTrailingCount = 1;
     }
 
     private boolean replaceVoicePeriodWithPunctuation(String punctuation) {
         if (!voicePeriodPending) return false;
         int expectedPos = voicePeriodPos;
+        int deleteCount = voicePunctuationDeleteCount;
         clearVoicePeriodPending();
         if (punctuation == null || punctuation.isEmpty() || expectedPos < 0) return false;
         InputConnection ic = getCurrentInputConnection();
@@ -3629,11 +4584,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
         CharSequence selected = ic.getSelectedText(0);
         if (selected != null && selected.length() > 0) return false;
         CharSequence before = ic.getTextBeforeCursor(200000, 0);
-        if (before == null || before.length() - 1 != expectedPos) return false;
+        if (before == null || before.length() != expectedPos + deleteCount) return false;
         char last = before.charAt(expectedPos);
-        if (last != '。' && last != '.' && last != '．') return false;
+        if (last != '。' && last != '.' && last != '．'
+                && last != '，' && last != ',') return false;
         try {
-            ic.deleteSurroundingText(1, 0);
+            ic.deleteSurroundingText(deleteCount, 0);
             return true;
         } catch (RuntimeException ignored) {
             return false;
@@ -3693,11 +4649,14 @@ public final class ImeService extends InputMethodService implements InputCallbac
     // ------------------------------------------------------------------
 
     @Override
-    public void onHandwritingStroke(byte[] gray, int width, int height) {
+    public void onHandwritingStroke(float[] points, int[] counts,
+                                    byte[] gray, int width, int height) {
         dismissClipboardSuggestion();
         clearVoicePeriodPending();
         if (currentPage() != Page.HANDWRITING) return;
         ensureHandwritingInit();
+        pendingHandPoints = points;
+        pendingHandCounts = counts;
         pendingHandGray = gray;
         pendingHandW = width;
         pendingHandH = height;
@@ -3715,6 +4674,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
         handCandidates.clear();
         handStatus = null;
         pendingHandGray = null;
+        pendingHandW = 0;
+        pendingHandH = 0;
+        pendingHandPoints = null;
+        pendingHandCounts = null;
         handRequestSeq++;
         updateCandidatesUi();
     }

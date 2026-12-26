@@ -18,6 +18,10 @@
   拒绝超过 100 MB 的文件。模型路径已从 Git 忽略，并提供
   `tools/fetch_sensevoice.py` 按上游归档和模型 SHA-256 校验后下载。
   如有需要也可以改用 Git LFS，但 Release APK + 下载脚本更适合普通使用者。
+- **3.36.18 新增模型权重也不入库**：X-ASR、FireRedPunc、ct-punc、MacBERT、
+  fastText lid176、chinese-ime-lm 4M 和 ochwpro 的 `.onnx` 权重已加入
+  `.gitignore`，只随 GitHub Release APK 发布；从源码构建时按 README 从
+  Release APK 的 `assets/` 提取即可。
 - **补充 NCNN 许可**：手写 JNI 内嵌了 NCNN；它使用 BSD-3-Clause，并包含
   zlib / BSD-2 / BSD-3 组件。许可原文已放入
   `app/src/main/assets/licenses/NCNN-BSD-3-Clause.txt`，第三方声明已更新。

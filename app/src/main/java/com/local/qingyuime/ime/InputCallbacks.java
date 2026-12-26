@@ -86,6 +86,10 @@ public interface InputCallbacks {
 
     void onTranslateClose();
 
+    void onTranslateVoiceStart();
+
+    void onTranslateVoiceEnd();
+
     void onOpenSettings();
 
     /** Horizontal cursor trackpad: -1 moves left, +1 moves right. */
@@ -101,7 +105,8 @@ public interface InputCallbacks {
 
     void onSelectAll();
 
-    void onHandwritingStroke(byte[] gray, int width, int height);
+    void onHandwritingStroke(float[] points, int[] counts,
+                             byte[] gray, int width, int height);
 
     void onHandwritingEmpty();
 

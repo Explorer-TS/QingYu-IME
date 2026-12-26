@@ -44,6 +44,17 @@ public final class Prefs {
     public static final String KEY_INPUT_MODE_ORDER = "input_mode_order";
     private static final String KEY_INPUT_MODE_WUBI_MIGRATED = "input_mode_wubi_migrated";
     public static final String KEY_VOICE_TIER = "voice_model_tier";
+    public static final String KEY_HANDWRITING_MODEL = "handwriting_model";
+    public static final String HANDWRITING_OCHWPRO = "ochwpro";
+    public static final String HANDWRITING_LEGACY = "handwritten";
+    public static final String DEFAULT_HANDWRITING_MODEL = HANDWRITING_LEGACY;
+    public static final String KEY_VOICE_ENGINE = "voice_engine";
+    public static final String VOICE_ENGINE_SENSEVOICE = "sensevoice";
+    public static final String VOICE_ENGINE_XASR = "xasr";
+    public static final String KEY_IME_LM_ENABLED = "ime_lm_enabled";
+    public static final String KEY_VOICE_AUTO_PUNCTUATION = "voice_auto_punctuation";
+    private static final String KEY_VOICE_AUTO_PUNCTUATION_MIGRATED =
+            "voice_auto_punctuation_default_off_migrated";
 
     public static final String[] VOICE_LANGUAGES = {
             "跟随键盘", "中文", "English", "自动（中/英）",
@@ -331,6 +342,69 @@ public final class Prefs {
         if (value < MIN_FLOATING_SCALE) value = MIN_FLOATING_SCALE;
         if (value > MAX_FLOATING_SCALE) value = MAX_FLOATING_SCALE;
         return value;
+    }
+
+    public static String getHandwritingModel(Context context) {
+        String value = shared(context).getString(
+                KEY_HANDWRITING_MODEL, DEFAULT_HANDWRITING_MODEL);
+        if (HANDWRITING_LEGACY.equals(value)) return HANDWRITING_LEGACY;
+        return HANDWRITING_OCHWPRO;
+    }
+
+    public static void setHandwritingModel(Context context, String model) {
+        shared(context).edit()
+                .putString(KEY_HANDWRITING_MODEL,
+                        HANDWRITING_LEGACY.equals(model)
+                                ? HANDWRITING_LEGACY : HANDWRITING_OCHWPRO)
+                .apply();
+    }
+
+    public static String handwritingModelLabel(Context context) {
+        return HANDWRITING_LEGACY.equals(getHandwritingModel(context))
+                ? "Handwritten（旧 NCNN，3755 字）"
+                : "ochwpro（新 ONNX，7356 字）";
+    }
+
+    public static String getVoiceEngine(Context context) {
+        return VOICE_ENGINE_XASR.equals(shared(context).getString(
+                KEY_VOICE_ENGINE, VOICE_ENGINE_XASR))
+                ? VOICE_ENGINE_XASR : VOICE_ENGINE_SENSEVOICE;
+    }
+
+    public static void setVoiceEngine(Context context, String engine) {
+        shared(context).edit().putString(KEY_VOICE_ENGINE,
+                VOICE_ENGINE_XASR.equals(engine)
+                        ? VOICE_ENGINE_XASR : VOICE_ENGINE_SENSEVOICE).apply();
+    }
+
+    public static String voiceEngineLabel(Context context) {
+        return VOICE_ENGINE_XASR.equals(getVoiceEngine(context))
+                ? "X-ASR（480ms 流式，中英标点）" : "SenseVoice";
+    }
+
+    public static boolean isImeLmEnabled(Context context) {
+        return shared(context).getBoolean(KEY_IME_LM_ENABLED, true);
+    }
+
+    public static void setImeLmEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_IME_LM_ENABLED, enabled).apply();
+    }
+
+    public static boolean isVoiceAutoPunctuationEnabled(Context context) {
+        android.content.SharedPreferences sp = shared(context);
+        if (!sp.contains(KEY_VOICE_AUTO_PUNCTUATION_MIGRATED)) {
+            // 3.36.18: switch is now default-off; reset the old stored value
+            // once so upgrading from the old default-on build starts off.
+            sp.edit()
+                    .putBoolean(KEY_VOICE_AUTO_PUNCTUATION, false)
+                    .putBoolean(KEY_VOICE_AUTO_PUNCTUATION_MIGRATED, true)
+                    .apply();
+        }
+        return sp.getBoolean(KEY_VOICE_AUTO_PUNCTUATION, false);
+    }
+
+    public static void setVoiceAutoPunctuationEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_VOICE_AUTO_PUNCTUATION, enabled).apply();
     }
 
     public static void setFloatingScalePercent(Context context, int percent) {

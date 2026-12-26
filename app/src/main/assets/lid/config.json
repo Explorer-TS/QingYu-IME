@@ -1,0 +1,9 @@
+{
+  "dim": 16,
+  "minn": 2,
+  "maxn": 4,
+  "bucket": 2000000,
+  "nwords": 40010,
+  "nlabels": 176,
+  "loss": "hs"
+}

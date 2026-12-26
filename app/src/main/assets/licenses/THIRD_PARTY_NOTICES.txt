@@ -1,14 +1,13 @@
 Third-party notices for QingYu IME (轻语输入法)
 ================================================
 
-1. Handwritten
-   Project : https://github.com/Ismantic/Handwritten
-   License : Apache License 2.0 (see Handwritten-APACHE-2.0.txt)
-   Used for: Android handwriting runtime (HCCRRecognizer + libhccr_jni)
-             and the bundled 3755-character NCNN INT8 model
-             (mbv2_aug.int8.ncnn.param / .bin, charset.json).
-   The upstream README states that the model was trained on CASIA HWDB1.1;
-   CASIA data itself is not included in this app.
+1. ochwpro
+   Project : https://github.com/ximeiorg/ochwpro
+   License : MIT (see ochwpro-MIT.txt)
+   Used for: Android handwriting trajectory recognizer and the bundled
+             7356-character ONNX model (ochwpro.onnx, char_index.json).
+   The model was trained on CASIA-OLHWDB; the CASIA dataset itself is not
+   included in this app.
 
 2. jieba
    Project : https://github.com/fxsjy/jieba
@@ -99,23 +98,17 @@ dictionary generator is included in tools/gen_dict.py.
     Used for: optional on-demand Chinese<->English translation models.
               Not bundled in the base APK.
 
-14. ONNX Runtime (optional translation runtime)
+14. ONNX Runtime
     Project : https://github.com/microsoft/onnxruntime
     Version : 1.28.0 Java API / Android JNI bridge
     License : MIT (see ONNXRuntime-MIT.txt)
-    Used for: running the optional offline Opus-MT ONNX models. The app keeps
-              the sherpa-onnx 1.28.2 core library and uses a relabelled JNI
-              bridge so both engines share one libonnxruntime.so.
+    Used for: running the offline ochwpro handwriting model, the optional
+              chinese-ime-lm 4M candidate reranker, the fastText lid.176
+              language detector and the optional offline Opus-MT translation
+              models. The app keeps the sherpa-onnx core library and uses a
+              relabelled JNI bridge so both engines share one libonnxruntime.so.
 
-15. NCNN
-    Project : https://github.com/Tencent/ncnn
-    License : BSD 3-Clause (see NCNN-BSD-3-Clause.txt; that file also lists
-              the zlib, BSD 2-Clause and BSD 3-Clause components included in
-              the ncnn distribution).
-    Used for: neural-network inference statically linked into the app's
-              libhccr_jni.so handwriting library (via Handwritten).
-
-16. OpenCC dictionaries
+15. OpenCC dictionaries
     Project : https://github.com/BYVoid/OpenCC
     License : Apache License 2.0 (see OpenCC-APACHE-2.0.txt)
     Used for: Simplified/Traditional Chinese character and phrase conversion
@@ -123,7 +116,7 @@ dictionary generator is included in tools/gen_dict.py.
               extracted from the Apache-2.0 OpenCC4J package
               (https://github.com/houbb/opencc4j), which packages OpenCC data.
 
-17. rime-wubi86-jidian (极点五笔 86 码表)
+16. rime-wubi86-jidian (极点五笔 86 码表)
     Project : https://github.com/KyleBing/rime-wubi86-jidian
     Version : 4.3
     License : MIT (see rime-wubi86-jidian-MIT.txt)
@@ -131,9 +124,101 @@ dictionary generator is included in tools/gen_dict.py.
     Used for: the offline Wubi 86 input mode. The generated table is
               assets/dict/wubi.tsv.gz; tools/build_wubi.py recreates it.
 
-18. THUOCL (Tsinghua Open Chinese Lexicon)
+17. THUOCL (Tsinghua Open Chinese Lexicon)
     Project : https://github.com/thunlp/THUOCL
     License : MIT (see THUOCL-MIT.txt)
     Files   : tools/thuocl/THUOCL_{IT,caijing,chengyu,lishimingren,medical,law,food,animal,car}.txt
     Used for: systematically supplementing Chinese words (document-frequency
               >= 20) before generating assets/dict/words.tsv.gz.
+
+18. Handwritten
+    Project : https://github.com/Ismantic/Handwritten
+    License : Apache License 2.0 (see Handwritten-APACHE-2.0.txt)
+    Used for: the optional legacy Android handwriting runtime
+              (HCCRRecognizer + libhccr_jni.so) and its bundled
+              3755-character NCNN INT8 model
+              (mbv2_aug.int8.ncnn.param / .bin, charset.json), kept for
+              side-by-side testing with ochwpro.
+
+19. NCNN
+    Project : https://github.com/Tencent/ncnn
+    License : BSD 3-Clause (see NCNN-BSD-3-Clause.txt; that file also lists
+              the zlib, BSD 2-Clause and BSD 3-Clause components included in
+              the ncnn distribution).
+    Used for: neural-network inference statically linked into the legacy
+              libhccr_jni.so handwriting library (via Handwritten).
+
+20. X-ASR (X-ASR-zh-en)
+    Project : https://github.com/Gilgamesh-J/X-ASR
+    Model   : https://www.modelscope.cn/models/adaada88/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8
+    License : Apache License 2.0 (see X-ASR-APACHE-2.0.txt)
+    Used for: default offline Chinese/English speech recognition with
+              punctuation (X-ASR 480ms streaming zipformer2 transducer).
+              Bundled under assets/xasr/ and loaded through the app's
+              sherpa-onnx runtime for live partial text plus final result.
+
+21. chinese-ime-lm 4M (pinyin-ime-reranker-4M)
+    Project : https://github.com/metasequoiaime/chinese-ime-lm
+    Weights : https://huggingface.co/msime/pinyin-ime-reranker-4M
+    License : Apache License 2.0 for the published weights (see
+              ime-lm-LICENSE.txt and ime-lm-NOTICE.txt; the training repository
+              itself is GPL-3.0, but the model weights are separately licensed).
+    Attribution (kept from the weights metadata): Trained on the Chinese
+              portion of C4 (ODC-BY, https://huggingface.co/datasets/allenai/c4)
+              and LCCC (MIT, https://github.com/thu-coai/CDial-GPT).
+    Used for: optional experimental candidate reranking. The original
+              int8 safetensors weights were converted to a float32 ONNX graph
+              (assets/ime-lm-4m.onnx) with the original 8192-token vocabulary
+              (assets/ime-lm-vocab.json); inference uses ONNX Runtime.
+
+
+22. fastText lid.176 language identification (ONNX export)
+    Project : https://github.com/facebookresearch/fastText
+    Export  : https://huggingface.co/OpenVoiceOS-Model-Exports/lid176-onnx
+    Model   : lid.176 (176 languages), converted to int8 ONNX
+    License : CC-BY-SA 3.0 (see lid176-CC-BY-SA-3.0.txt)
+    Files   : assets/lid/lid176.int8.onnx, vocab.txt, labels.json,
+              hs_tree.json, config.json
+    Used for: automatic source-language detection for the offline translation
+              panel. The hash/n-gram featurizer and Huffman-softmax combine
+              run in Java; the embedding and node-probability graph runs in
+              the app's ONNX Runtime.
+
+
+23. chinese-xinhua (中华新华字典数据库)
+    Project : https://github.com/pwxcoo/chinese-xinhua
+    License : MIT (see chinese-xinhua-MIT.txt)
+    Used for: supplementary Chinese words and idioms. The generated
+              tools/chinese-xinhua-words.txt and chinese-xinhua-idioms.txt
+              feed the offline pinyin dictionary; the JSON/CSV source data
+              is not bundled in the APK.
+
+
+24. MacBERT4CSC (macbert4csc-base-chinese)
+    Project : https://huggingface.co/shibing624/macbert4csc-base-chinese
+    Export  : https://huggingface.co/gandli/macbert4csc-base-chinese-q8-onnx
+    License : Apache-2.0 (see macbert4csc-APACHE-2.0.txt)
+    Files   : assets/csc/model_quantized.onnx, vocab.txt
+    Used for: optional developer-mode final voice context correction. The
+              original MacBERT4CSC model is Apache-2.0; the q8 ONNX export is
+              used for on-device inference. The model is disabled by default.
+
+
+25. FireRedPunc punctuation restoration
+    Project : https://huggingface.co/FireRedTeam/FireRedPunc
+    Export  : https://huggingface.co/manyeyes/FireRedPunc-zh-en-onnx
+    License : Apache-2.0 (see fireredpunc-APACHE-2.0.txt)
+    Files   : assets/firered/punc.int8.onnx, vocab.txt
+    Note    : dynamic int8 re-quantization from the fp32 ONNX export,
+              chosen for Android compatibility (no 8-bit MatMulNBits).
+    Used for: restoring punctuation throughout the final voice result and
+              deciding boundary punctuation after a removed voice mark.
+
+
+26. CT-Transformer punctuation (ct-punc, fallback)
+    Project : https://huggingface.co/ranger810/sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8
+    Origin  : https://modelscope.cn/models/iic/punc_ct-transformer_zh-cn-common-vocab272727-pytorch
+    License : Apache-2.0 (see ct-punc-APACHE-2.0.txt)
+    Files   : assets/punc/model.int8.onnx
+    Used for: automatic fallback punctuation via sherpa-onnx when the primary
+              FireRedPunc ONNX inference cannot start/pass the self-test.

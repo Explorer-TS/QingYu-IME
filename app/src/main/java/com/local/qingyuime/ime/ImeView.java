@@ -138,6 +138,7 @@ public final class ImeView extends LinearLayout {
     private TextView translateReplaceButton;
     private TextView translateCopyButton;
     private TextView translateCloseButton;
+    private TextView translateVoiceButton;
     private String translateTargetCode;
     private String translateSourceCode = "auto";
     private boolean translateRequestBusy;
@@ -537,7 +538,7 @@ public final class ImeView extends LinearLayout {
         floatingMinus.setTextSize(18f * heightScale);
         floatingPlus.setTextSize(18f * heightScale);
         clipboardPanel.getLayoutParams().height = dp(240f * heightScale);
-        translatePanel.getLayoutParams().height = dp(260f * heightScale);
+        translatePanel.getLayoutParams().height = dp(296f * heightScale);
         clipActionsRow.getLayoutParams().height = dp(36f * heightScale);
         utilityBar.getLayoutParams().height = dp(36f * heightScale);
 
@@ -564,7 +565,7 @@ public final class ImeView extends LinearLayout {
             ((TextView) v).setTextSize(13f * heightScale);
         }
         for (TextView tv : new TextView[]{translateReplaceButton,
-                translateCopyButton, translateCloseButton}) {
+                translateCopyButton, translateCloseButton, translateVoiceButton}) {
             tv.setTextSize(13f * heightScale);
         }
         translateTitle.setTextSize(15f * heightScale);
@@ -882,7 +883,7 @@ public final class ImeView extends LinearLayout {
         panel.setBackgroundColor(palette.panelBg);
         panel.setPadding(dp(10), dp(8), dp(10), dp(8));
         panel.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(240)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(296)));
 
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(HORIZONTAL);
@@ -1033,6 +1034,29 @@ public final class ImeView extends LinearLayout {
         translateStatusView.setPadding(0, dp(4), 0, dp(2));
         panel.addView(translateStatusView);
 
+        translateVoiceButton = makeActionButton("语音输入（按住）");
+        translateVoiceButton.setContentDescription("按住语音输入");
+        translateVoiceButton.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    v.setPressed(true);
+                    if (callback != null) callback.onTranslateVoiceStart();
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    v.setPressed(false);
+                    if (callback != null) callback.onTranslateVoiceEnd();
+                    return true;
+                default:
+                    return true;
+            }
+        });
+        LinearLayout.LayoutParams voiceLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(30));
+        voiceLp.topMargin = dp(3);
+        voiceLp.bottomMargin = dp(3);
+        panel.addView(translateVoiceButton, voiceLp);
+
         ScrollView resultScroll = new ScrollView(context);
         resultScroll.setVerticalScrollBarEnabled(false);
         translateResultView = new TextView(context);
@@ -1107,7 +1131,7 @@ public final class ImeView extends LinearLayout {
         translateStatusView.setTextColor(palette.subText);
         translateResultView.setTextColor(palette.text);
         for (TextView button : new TextView[]{translateReplaceButton,
-                translateCopyButton, translateCloseButton}) {
+                translateCopyButton, translateCloseButton, translateVoiceButton}) {
             button.setBackground(roundRect(palette.buttonBg, palette.buttonStroke, 7f));
             button.setTextColor(palette.buttonText);
         }
@@ -1159,6 +1183,39 @@ public final class ImeView extends LinearLayout {
         translateResultView.setText("");
         setTranslateButtonEnabled(translateReplaceButton, false);
         setTranslateButtonEnabled(translateCopyButton, false);
+    }
+
+    public void setTranslateVoicePartial(String text) {
+        translateRequestBusy = false;
+        translateResultView.setText("");
+        setTranslateButtonEnabled(translateReplaceButton, false);
+        setTranslateButtonEnabled(translateCopyButton, false);
+        String value = text == null ? "" : text;
+        String preview = value;
+        if (preview.length() > 260) preview = preview.substring(0, 260) + "…";
+        translateSourceView.setText(preview.isEmpty() ? "语音输入 · 正在听…"
+                : "语音输入 · " + preview);
+        translateStatusView.setText("正在听…");
+    }
+
+    /** Replace translation source with a finished voice result; keep target selection. */
+    public void setTranslateVoiceSource(String source) {
+        translateRequestBusy = false;
+        translateSourceCode = "auto";
+        applyTranslateSourceChipStyles();
+        translateResultView.setText("");
+        translateStatusView.setText("语音输入已就绪，点一种目标语言开始离线翻译");
+        translateReplaceButton.setText("替换输入框");
+        setTranslateButtonEnabled(translateReplaceButton, false);
+        setTranslateButtonEnabled(translateCopyButton, false);
+        String src = source == null ? "" : source;
+        String preview = src;
+        if (preview.length() > 260) preview = preview.substring(0, 260) + "…";
+        translateSourceView.setText("语音输入 · " + src.length() + " 字\n" + preview);
+    }
+
+    public void setTranslateVoiceStatus(String message) {
+        translateStatusView.setText(message == null ? "" : message);
     }
 
     public void showVoicePanel() {

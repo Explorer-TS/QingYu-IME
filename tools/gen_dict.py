@@ -196,6 +196,20 @@ for w, df in thuocl_words.items():
         # domain words do not outrank the core common vocabulary.
         word_dict[w] = max(20, min(500, df))
 
+# 新华字典词语/成语（MIT）：补齐 jieba 和 THUOCL 未收录的常见词语、成语。
+XINHUA_IDIOMS = os.path.join(os.path.dirname(__file__), 'chinese-xinhua-idioms.txt')
+XINHUA_WORDS = os.path.join(os.path.dirname(__file__), 'chinese-xinhua-words.txt')
+for path, freq in ((XINHUA_IDIOMS, 30), (XINHUA_WORDS, 20)):
+    if not os.path.exists(path):
+        continue
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            w = line.strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 8):
+                continue
+            if w not in word_dict:
+                word_dict[w] = freq
+
 words = sorted(word_dict.items(), key=lambda x: -x[1])
 word_rows = []
 for w, freq in words:

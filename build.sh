@@ -12,7 +12,7 @@ if [ -f "$HOME/.config/qingyu/signing.env" ]; then
   set +a
 fi
 
-VERSION=3.28.2
+VERSION=3.36.18
 OUT=dist/qingyu-ime-${VERSION}.apk
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 BT="${QINGYU_BUILD_TOOLS:-$SDK_ROOT/build-tools/34.0.0}"
@@ -57,6 +57,9 @@ fi
 rm -rf build/classes build/dex build/stage build/base.apk build/aligned.apk build/res.zip build/sources.txt
 mkdir -p build/classes build/dex build/stage dist
 
+echo '[0/7] verify ONNX Runtime symbol hashes'
+python3 tools/fix_ort_symbol_hashes.py --check
+
 echo '[1/7] aapt2 compile'
 q "$BT/aapt2" compile --dir app/src/main/res -o build/res.zip
 
@@ -83,6 +86,7 @@ echo '[5/7] add arm64 native library'
 mkdir -p build/stage/lib/arm64-v8a
 cp app/src/main/lib/arm64-v8a/libhccr_jni.so build/stage/lib/arm64-v8a/
 cp app/src/main/lib/arm64-v8a/libonnxruntime.so build/stage/lib/arm64-v8a/
+cp app/src/main/lib/arm64-v8a/libonnxruntime_official.so build/stage/lib/arm64-v8a/
 cp app/src/main/lib/arm64-v8a/libsherpa-onnx-c-api.so build/stage/lib/arm64-v8a/
 cp app/src/main/lib/arm64-v8a/libsherpa-onnx-cxx-api.so build/stage/lib/arm64-v8a/
 cp app/src/main/lib/arm64-v8a/libsherpa-onnx-jni.so build/stage/lib/arm64-v8a/

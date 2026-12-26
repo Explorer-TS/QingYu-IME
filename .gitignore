@@ -21,8 +21,15 @@ signing.env
 .env
 .env.*
 
-# Large on-demand model; fetch with tools/fetch_sensevoice.py
+# Large bundled model weights (distributed in the release APK; not in git)
 app/src/main/assets/sensevoice/*.onnx
+app/src/main/assets/xasr/*.onnx
+app/src/main/assets/firered/*.onnx
+app/src/main/assets/csc/*.onnx
+app/src/main/assets/punc/*.onnx
+app/src/main/assets/lid/*.onnx
+app/src/main/assets/ime-lm-4m.onnx
+app/src/main/assets/ochwpro.onnx
 
 # Android Studio / IDE / Python / OS metadata
 .gradle/

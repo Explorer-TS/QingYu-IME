@@ -195,7 +195,7 @@ public final class ModelStore {
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(20000);
             c.setReadTimeout(60000);
-            c.setRequestProperty("User-Agent", "QingYuIME/3.28.2");
+            c.setRequestProperty("User-Agent", "QingYuIME/3.36.18");
             c.setRequestProperty("Accept-Encoding", "identity");
             int code = c.getResponseCode();
             if (code == HttpURLConnection.HTTP_MOVED_PERM

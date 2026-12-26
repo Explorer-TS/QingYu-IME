@@ -22,7 +22,10 @@ public final class VoiceText {
 
     public static boolean endsWithPunctuation(String text) {
         if (text == null || text.isEmpty()) return false;
-        int cp = text.codePointBefore(text.length());
+        int end = text.length();
+        while (end > 0 && Character.isWhitespace(text.charAt(end - 1))) end--;
+        if (end <= 0) return false;
+        int cp = text.codePointBefore(end);
         int type = Character.getType(cp);
         return type == Character.OTHER_PUNCTUATION
                 || type == Character.END_PUNCTUATION
@@ -38,5 +41,100 @@ public final class VoiceText {
         if (!hasSpokenContent(text)) return "";
         if (endsWithPunctuation(text)) return text;
         return text + (englishMode ? ", " : "，");
+    }
+
+    /** Collapse accidental adjacent identical punctuation (e.g. ，， / 。。). */
+    public static String collapseRepeatedPunctuation(String text) {
+        if (text == null || text.length() < 2) return text;
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (isPunctuation(c) && out.length() > 0) {
+                char prev = out.charAt(out.length() - 1);
+                if (isPunctuation(prev)) {
+                    if (prev == c) continue;
+                    if (prev == '，' || prev == ',') {
+                        out.setCharAt(out.length() - 1, c);
+                        continue;
+                    }
+                    if (c == '，' || c == ',') {
+                        continue;
+                    }
+                }
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    /**
+     * Remove spaces/tabs next to full-width Chinese punctuation. ASR results
+     * sometimes contain "你好， 我是头牛"; FireRedPunc keeps that input text
+     * while ct-punc used to render it without the space. ASCII punctuation
+     * ("Hello, world") is left untouched so English spacing is preserved.
+     */
+    public static String normalizePunctuationSpacing(String text) {
+        if (text == null || text.isEmpty()) return text;
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == ' ' || c == '\t') {
+                if (out.length() > 0 && isFullWidthPunctuation(out.charAt(out.length() - 1))) {
+                    continue;
+                }
+                int j = i + 1;
+                while (j < text.length()
+                        && (text.charAt(j) == ' ' || text.charAt(j) == '\t')) {
+                    j++;
+                }
+                if (j < text.length() && isFullWidthPunctuation(text.charAt(j))) {
+                    i = j - 1;
+                    continue;
+                }
+                out.append(c);
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    private static boolean isFullWidthPunctuation(char c) {
+        return c == '，' || c == '。' || c == '？' || c == '！' || c == '、'
+                || c == '；' || c == '：';
+    }
+
+    private static boolean isPunctuation(char c) {
+        return c == '，' || c == '。' || c == '？' || c == '！' || c == '、'
+                || c == '；' || c == '：' || c == ',' || c == '.' || c == '?'
+                || c == '!' || c == ';' || c == ':';
+    }
+
+    /** Remove all punctuation from a voice result when auto punctuation is disabled. */
+    public static String stripPunctuation(String text) {
+        if (text == null || text.isEmpty()) return "";
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (isPunctuation(c)) continue;
+            out.append(c);
+        }
+        return out.toString().replaceAll("\\s+", " ").trim();
+    }
+
+    /** Remove a trailing voice comma/period when auto punctuation is disabled. */
+    public static String stripTrailingCommaPeriod(String text) {
+        if (text == null || text.isEmpty()) return "";
+        int end = text.length();
+        while (end > 0) {
+            char c = text.charAt(end - 1);
+            if (c == ' ' || c == '\t' || c == '，' || c == '。'
+                    || c == ',' || c == '.' || c == '．') {
+                end--;
+            } else {
+                break;
+            }
+        }
+        return text.substring(0, end);
     }
 }
