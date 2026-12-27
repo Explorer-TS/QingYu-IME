@@ -33,7 +33,7 @@ import java.text.Normalizer;
 
 /**
  * Root input view: mode toolbar, candidate strip, active page and the two
- * configurable bottom utility keys (switch IME / copy by default).
+ * configurable bottom utility keys (switch IME / clipboard by default).
  */
 public final class ImeView extends LinearLayout {
     private static final float CANDIDATE_BAR_HEIGHT_DP = 36f;
@@ -64,6 +64,8 @@ public final class ImeView extends LinearLayout {
     private final LinearLayout toolbar;
     private final LinearLayout candidateBar;
     private final TextView composeText;
+    private MorsePanelView morsePanel;
+    private boolean morseChinese;
     private final HorizontalScrollView candidateScroll;
     private final LinearLayout candidateRow;
     private final FrameLayout candidateHolder;
@@ -109,7 +111,7 @@ public final class ImeView extends LinearLayout {
     private final UtilityKeyView[] utilitySlots = new UtilityKeyView[4];
     private final UtilityAction[] slotActions = {
             UtilityAction.SWITCH_IME, UtilityAction.TRANSLATE,
-            UtilityAction.SETTINGS, UtilityAction.COPY
+            UtilityAction.SETTINGS, UtilityAction.CLIPBOARD
     };
     private final CursorPadView cursorPad;
 
@@ -338,6 +340,13 @@ public final class ImeView extends LinearLayout {
         inputStrip.addView(inputPreview, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         addView(inputStrip);
+        morsePanel = new MorsePanelView(context, this.palette,
+                candidate -> {
+                    if (callback != null) callback.onCandidate(candidate);
+                });
+        morsePanel.setVisibility(GONE);
+        addView(morsePanel, new LayoutParams(LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // ---- page area ----
         content = new FrameLayout(context);
@@ -473,6 +482,7 @@ public final class ImeView extends LinearLayout {
         handwriting.setPalette(p);
         symbolPanel.setPalette(p);
         emojiPanel.setPalette(p);
+        if (morsePanel != null) morsePanel.setPalette(p);
         for (UtilityKeyView key : utilitySlots) key.setPalette(p);
         for (UtilityKeyView key : topSlots) key.setPalette(p);
         cursorPad.setPalette(p);
@@ -530,6 +540,7 @@ public final class ImeView extends LinearLayout {
         composeText.getLayoutParams().height = dp(16f * heightScale);
         inputStrip.getLayoutParams().height = dp(INPUT_STRIP_HEIGHT_DP * heightScale);
         candidateBar.setPadding(0, 0, 0, dp(5f * heightScale));
+        if (morsePanel != null) morsePanel.setHeightScale(heightScale);
         ViewGroup.LayoutParams backLp = candidateBack.getLayoutParams();
         backLp.width = dp(CANDIDATE_BACK_WIDTH_DP * heightScale);
         candidateBack.setLayoutParams(backLp);
@@ -750,6 +761,15 @@ public final class ImeView extends LinearLayout {
             case CN_WUBI:
                 callback.onOpenCnWubi();
                 break;
+            case CN_CANGJIE:
+                callback.onOpenCnCangjie();
+                break;
+            case CN_STROKE:
+                callback.onOpenCnStroke();
+                break;
+            case CN_MORSE:
+                callback.onOpenCnMorse();
+                break;
             case EMOJI:
                 callback.onOpenEmoji();
                 break;
@@ -800,7 +820,8 @@ public final class ImeView extends LinearLayout {
     private void applyToolbarChipStyles() {
         boolean chineseMode = !currentEnglish && (currentPage == Page.CN_QWERTY
                 || currentPage == Page.T9 || currentPage == Page.FOURTEEN
-                || currentPage == Page.WUBI || currentPage == Page.HANDWRITING);
+                || currentPage == Page.WUBI || currentPage == Page.CANGJIE
+                || currentPage == Page.STROKE || currentPage == Page.HANDWRITING);
         setChipActive(langChip, chineseMode);
         setChipActive(chip26, currentPage == Page.CN_QWERTY && !currentEnglish);
         setChipActive(chip9, currentPage == Page.T9 && !currentEnglish);
@@ -1226,16 +1247,39 @@ public final class ImeView extends LinearLayout {
         // the normal "26键全拼：输入拼音后点候选字" hint does not peek out
         // above it. It is restored when the panel closes.
         updateCandidateBarVisibility();
+        updateInputStrip();
     }
 
     public void hideVoicePanel() {
         voicePanel.setVisibility(GONE);
         voicePanel.setPlainState();
         updateCandidateBarVisibility();
+        updateInputStrip();
     }
 
     private void updateCandidateBarVisibility() {
         if (candidateBar == null) return;
+        if (currentPage == Page.MORSE) {
+            boolean hiddenForVoice = voicePanel.getVisibility() == VISIBLE;
+            boolean showClip = shouldShowClipSuggestion();
+            if (hiddenForVoice) {
+                setCandidateBarHeight(0);
+                candidateBar.setVisibility(GONE);
+                if (morsePanel != null) morsePanel.setVisibility(GONE);
+                return;
+            }
+            if (showClip) {
+                setCandidateBarHeight(dp(CANDIDATE_BAR_HEIGHT_DP * heightScale));
+                candidateBar.setVisibility(VISIBLE);
+                if (morsePanel != null) morsePanel.setVisibility(GONE);
+                return;
+            }
+            setCandidateBarHeight(0);
+            candidateBar.setVisibility(GONE);
+            if (morsePanel != null) morsePanel.setVisibility(VISIBLE);
+            return;
+        }
+        if (morsePanel != null) morsePanel.setVisibility(GONE);
         // Symbol page normally hides the strip, but show it when an @ email
         // suffix list is waiting there.
         boolean hiddenForPage = (currentPage == Page.SYMBOL && lastCandidates.isEmpty())
@@ -1254,7 +1298,7 @@ public final class ImeView extends LinearLayout {
             setCandidateBarHeight(0);
             candidateBar.setVisibility(GONE);
         } else if (stableHandwritingStrip) {
-            if (!lastCandidates.isEmpty()) {
+            if (!lastCandidates.isEmpty() || showClipSuggestion) {
                 setCandidateBarHeight(dp(INPUT_STRIP_HEIGHT_DP * heightScale));
                 candidateBar.setVisibility(VISIBLE);
             } else {
@@ -1266,7 +1310,8 @@ public final class ImeView extends LinearLayout {
             int target = visible
                     ? dp((composing ? (hideComposeRow()
                             ? SHORT_CANDIDATE_HEIGHT_DP
-                            : currentPage == Page.WUBI
+                            : (currentPage == Page.WUBI || currentPage == Page.CANGJIE
+                            || currentPage == Page.STROKE)
                             ? CANDIDATE_BAR_HEIGHT_DP
                             : COMPACT_CANDIDATE_HEIGHT_DP)
                             : showClipSuggestion ? CLIP_SUGGEST_HEIGHT_DP
@@ -1337,7 +1382,9 @@ public final class ImeView extends LinearLayout {
         updateCandidateBarVisibility();
         boolean showKeyboard = page == Page.EN_QWERTY || page == Page.CN_QWERTY
                 || page == Page.T9 || page == Page.FOURTEEN
-                || page == Page.WUBI || page == Page.NUMBER;
+                || page == Page.WUBI || page == Page.CANGJIE
+                || page == Page.STROKE || page == Page.MORSE
+                || page == Page.NUMBER;
         keyboard.setVisibility(showKeyboard ? VISIBLE : GONE);
         handwriting.setVisibility(page == Page.HANDWRITING ? VISIBLE : GONE);
         symbolPanel.setVisibility(isSymbol ? VISIBLE : GONE);
@@ -1345,6 +1392,7 @@ public final class ImeView extends LinearLayout {
         clipboardPanel.setVisibility(page == Page.CLIPBOARD ? VISIBLE : GONE);
         translatePanel.setVisibility(isTranslate ? VISIBLE : GONE);
         if (showKeyboard) {
+            keyboard.setMorseChinese(morseChinese);
             keyboard.setKeyboard(page, english, shiftState, symbolPage);
         }
         updateVoicePanelHeight();
@@ -1354,6 +1402,14 @@ public final class ImeView extends LinearLayout {
 
     public void setCandidates(List<Candidate> candidates, String composing, String hint) {
         setCandidates(candidates, composing, hint, false);
+    }
+
+    public void setMorseChinese(boolean chinese) {
+        morseChinese = chinese;
+        if (keyboard != null) keyboard.setMorseChinese(chinese);
+        if (morsePanel != null && currentPage == Page.MORSE) {
+            morsePanel.setState(lastCandidates, lastComposing, lastHint, morseChinese);
+        }
     }
 
     public void setCandidates(List<Candidate> candidates, String composing, String hint,
@@ -1392,6 +1448,22 @@ public final class ImeView extends LinearLayout {
 
     private void updateInputStrip() {
         if (inputPreview == null || inputActionBar == null) return;
+        if (voicePanel.getVisibility() == VISIBLE) {
+            // Voice input keeps the top function strip visible; the voice
+            // panel itself occupies the keyboard area below it.
+            inputPreview.setText("");
+            inputPreview.setVisibility(GONE);
+            inputActionBar.setVisibility(VISIBLE);
+            inputStrip.setVisibility(VISIBLE);
+            return;
+        }
+        if (currentPage == Page.MORSE) {
+            inputPreview.setText("");
+            inputPreview.setVisibility(GONE);
+            inputActionBar.setVisibility(GONE);
+            inputStrip.setVisibility(GONE);
+            return;
+        }
         // The candidate bar's top pinyin row is the preview. While composing
         // (or while a paste suggestion is showing) the function row is hidden,
         // so there is no duplicate pinyin preview row below it.
@@ -1432,13 +1504,20 @@ public final class ImeView extends LinearLayout {
     }
 
     private void renderCandidates() {
+        if (currentPage == Page.MORSE && !shouldShowClipSuggestion()) {
+            if (morsePanel != null) {
+                morsePanel.setState(lastCandidates, lastComposing, lastHint, morseChinese);
+            }
+            return;
+        }
         candidateRow.removeAllViews();
         boolean compact = !lastComposing.isEmpty();
         candidateBar.setPadding(0, 0, 0, dp((compact ? 2f : 5f) * heightScale));
         setCandidateBackVisible(shouldShowClipSuggestion()
                 || (lastAssociation && !lastCandidates.isEmpty()));
         candidateBar.setOrientation(VERTICAL);
-        boolean wubiCompact = compact && currentPage == Page.WUBI;
+        boolean wubiCompact = compact && (currentPage == Page.WUBI
+                || currentPage == Page.CANGJIE || currentPage == Page.STROKE);
         composeText.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp((compact ? (wubiCompact ? 14f : 16f) : 16f) * heightScale)));
@@ -1589,6 +1668,9 @@ public final class ImeView extends LinearLayout {
         if (!lastComposing.isEmpty() || !lastCandidates.isEmpty()) return false;
         return currentPage == Page.CN_QWERTY || currentPage == Page.T9
                 || currentPage == Page.FOURTEEN || currentPage == Page.WUBI
+                || currentPage == Page.CANGJIE || currentPage == Page.STROKE
+                || currentPage == Page.MORSE
+                || currentPage == Page.HANDWRITING
                 || currentPage == Page.EN_QWERTY;
     }
 

@@ -3,8 +3,10 @@ package com.local.qingyuime.ime;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
@@ -56,6 +58,7 @@ public final class KeyboardView extends View {
         final String subLabel;
         final String hint;
         final String payload;
+        final String[] choices;
         final float weight;
         final KeyAction action;
         final boolean repeatable;
@@ -69,10 +72,18 @@ public final class KeyboardView extends View {
         Key(String label, String subLabel, String hint, String payload, float weight,
             KeyAction action, boolean repeatable, boolean function,
             float labelSp, float subSp) {
+            this(label, subLabel, hint, payload, weight, action, repeatable, function,
+                    labelSp, subSp, null);
+        }
+
+        Key(String label, String subLabel, String hint, String payload, float weight,
+            KeyAction action, boolean repeatable, boolean function,
+            float labelSp, float subSp, String[] choices) {
             this.label = label;
             this.subLabel = subLabel;
             this.hint = hint;
             this.payload = payload;
+            this.choices = choices;
             this.weight = weight;
             this.action = action;
             this.repeatable = repeatable;
@@ -105,6 +116,7 @@ public final class KeyboardView extends View {
     private InputCallbacks callbacks;
     private Page page;
     private boolean english;
+    private boolean morseChinese;
     private int shiftState;
     private int symbolPage;
     private UiPalette palette = UiPalette.DARK;
@@ -121,10 +133,12 @@ public final class KeyboardView extends View {
     private boolean popupOpen;
     private int popupCount = 3;
     private int popupIndex = 1;
-    private final String[] popupValues = new String[3];
-    private final String[] popupCaptions = {"大写", "符号", "小写"};
+    private final String[] popupValues = new String[5];
+    private final String[] popupCaptions = {"", "", "", "", ""};
     private final RectF popupPanel = new RectF();
-    private final RectF[] popupRects = {new RectF(), new RectF(), new RectF()};
+    private final RectF[] popupRects = {
+            new RectF(), new RectF(), new RectF(), new RectF(), new RectF()
+    };
     private float lastTouchX;
     private float lastTouchY;
 
@@ -187,8 +201,19 @@ public final class KeyboardView extends View {
         subPaint.setColor(palette.subText);
         hintPaint.setColor(palette.hintText);
         iconPaint.setColor(palette.hintText);
-        bgPaint.setColor(palette.keyboardBg);
+        updateBackgroundShader();
         invalidate();
+    }
+
+    private void updateBackgroundShader() {
+        int height = getHeight();
+        if (height <= 0) {
+            bgPaint.setShader(null);
+            bgPaint.setColor(palette.keyboardBg);
+            return;
+        }
+        bgPaint.setShader(new LinearGradient(0, 0, 0, height,
+                palette.windowBg, palette.keyboardBg, Shader.TileMode.CLAMP));
     }
 
     public void setHeightScale(float scale) {
@@ -227,6 +252,12 @@ public final class KeyboardView extends View {
         invalidate();
     }
 
+    public void setMorseChinese(boolean chinese) {
+        if (morseChinese == chinese) return;
+        morseChinese = chinese;
+        invalidate();
+    }
+
     private void build() {
         rows.clear();
         extraKeys.clear();
@@ -249,6 +280,15 @@ public final class KeyboardView extends View {
                 break;
             case WUBI:
                 buildQwerty(false);
+                break;
+            case CANGJIE:
+                buildCangjie();
+                break;
+            case STROKE:
+                buildStroke();
+                break;
+            case MORSE:
+                buildMorse();
                 break;
             case SYMBOL:
                 buildSymbols();
@@ -315,6 +355,138 @@ public final class KeyboardView extends View {
         String label = upper ? lower.toUpperCase() : lower;
         return new Key(label, null, hint, lower, 1.0f, KeyAction.LETTER,
                 false, false, upper ? 18f : 19f, 8f);
+    }
+
+    private Key cangjieKey(String lower, String radical) {
+        if (radical == null || radical.isEmpty()) {
+            // Z has no Cangjie radical. Keep a useful Chinese-labelled key in
+            // the familiar position instead of showing a Latin letter.
+            return new Key("重", null, null, null, 1.0f, KeyAction.CLEAR_COMPOSITION,
+                    false, true, 14f, 8f);
+        }
+        return new Key(radical, null, null, lower,
+                1.0f, KeyAction.LETTER, false, false, 15f, 8f);
+    }
+
+    private void buildCangjie() {
+        // Same physical 26-key arrangement as QWERTY, showing Cangjie
+        // radicals only. The labels use a slightly smaller font so the
+        // square Chinese glyphs keep the same keycap visual height as the
+        // other layouts. Z has no radical and becomes the 重/clear key.
+        String[] radicals1 = {"手", "田", "水", "口", "廿", "卜", "山", "戈", "人", "心"};
+        String[] radicals2 = {"日", "尸", "木", "火", "土", "竹", "十", "大", "中"};
+        String[] radicals3 = {"", "難", "金", "女", "月", "弓", "一"};
+        Row r1 = new Row();
+        for (int i = 0; i < ROW1.length; i++) {
+            r1.add(cangjieKey(ROW1[i], radicals1[i]));
+        }
+        rows.add(r1);
+        Row r2 = new Row();
+        r2.add(filler(0.5f));
+        for (int i = 0; i < ROW2.length; i++) {
+            r2.add(cangjieKey(ROW2[i], radicals2[i]));
+        }
+        r2.add(filler(0.5f));
+        rows.add(r2);
+        Row r3 = new Row();
+        r3.add(new Key("⇧", null, null, null, 1.5f, KeyAction.SHIFT,
+                false, true, 21f, 8f));
+        for (int i = 0; i < ROW3.length; i++) {
+            r3.add(cangjieKey(ROW3[i], radicals3[i]));
+        }
+        r3.add(new Key("⌫", null, null, null, 1.5f, KeyAction.BACKSPACE,
+                true, true, 21f, 8f));
+        rows.add(r3);
+        Row r4 = new Row();
+        r4.add(new Key("符号", null, null, null, 1.25f, KeyAction.OPEN_SYMBOL,
+                false, true, 12f, 8f));
+        r4.add(new Key("123", null, null, null, 1.25f, KeyAction.OPEN_NUMBER,
+                false, true, 12f, 8f));
+        r4.add(new Key("，", null, null, "，", 1.0f, KeyAction.PUNCTUATION,
+                false, false, 21f, 8f));
+        r4.add(new Key("空格", null, null, null, 3.0f, KeyAction.SPACE,
+                false, false, 12f, 8f));
+        r4.add(new Key("。", null, null, "。", 1.0f, KeyAction.PUNCTUATION,
+                false, false, 21f, 8f));
+        r4.add(new Key("中/英", null, null, null, 1.25f,
+                KeyAction.TOGGLE_LANGUAGE, false, true, 13f, 8f));
+        r4.add(new Key(enterLabel, null, null, null, 1.25f, KeyAction.ENTER,
+                false, true, enterLabel.length() > 1 ? 12f : 21f, 8f));
+        rows.add(r4);
+    }
+
+    private void buildStroke() {
+        // Five basic strokes stay in two rows; the lower pair is centered and
+        // keeps the same key size as the top three. A dedicated clear/delete
+        // row separates editing controls from the remaining bottom controls,
+        // giving the layout the same four-row (188dp) height as the others.
+        Row r1 = new Row();
+        r1.add(strokeKey("一", "横", "1"));
+        r1.add(strokeKey("丨", "竖", "2"));
+        r1.add(strokeKey("丿", "撇", "3"));
+        rows.add(r1);
+        Row r2 = new Row();
+        r2.add(filler(0.5f));
+        r2.add(strokeKey("丶", "点", "4"));
+        r2.add(strokeKey("乙", "折", "5"));
+        r2.add(filler(0.5f));
+        rows.add(r2);
+        Row edit = new Row();
+        edit.add(new Key("重输", null, null, null, 1.0f, KeyAction.CLEAR_COMPOSITION,
+                false, true, 16f, 8f));
+        edit.add(new Key("删除", null, null, null, 1.0f, KeyAction.BACKSPACE,
+                true, true, 16f, 8f));
+        rows.add(edit);
+        Row bottom = new Row();
+        bottom.add(new Key("符号", null, null, null, 1.1f, KeyAction.OPEN_SYMBOL,
+                false, true, 13f, 8f));
+        bottom.add(new Key("123", null, null, null, 1.0f, KeyAction.OPEN_NUMBER,
+                false, true, 13f, 8f));
+        bottom.add(new Key("空格", null, null, null, 2.0f, KeyAction.SPACE,
+                false, false, 13f, 8f));
+        bottom.add(new Key("中/英", null, null, null, 1.1f,
+                KeyAction.TOGGLE_LANGUAGE, false, true, 13f, 8f));
+        bottom.add(new Key(enterLabel, null, null, null, 1.1f, KeyAction.ENTER,
+                false, true, enterLabel.length() > 1 ? 13f : 22f, 8f));
+        rows.add(bottom);
+    }
+
+    private Key strokeKey(String symbol, String name, String digit) {
+        return new Key(symbol, name, null, digit, 1f, KeyAction.T9_DIGIT,
+                false, false, 24f, 9f);
+    }
+
+    private void buildMorse() {
+        // The three letter rows collapse into two huge halves: dot on the
+        // left, dash on the right. The row keys below are invisible hit
+        // targets; onDraw() paints the two merged keys themselves.
+        for (int r = 0; r < 3; r++) {
+            Row row = new Row();
+            row.add(new Key("", null, null, ".", 1f, KeyAction.LETTER,
+                    false, false, 1f, 8f));
+            row.add(new Key("", null, null, "-", 1f, KeyAction.LETTER,
+                    false, false, 1f, 8f));
+            rows.add(row);
+        }
+        Row bottom = new Row();
+        bottom.add(new Key("符号", null, null, null, 1.15f, KeyAction.OPEN_SYMBOL,
+                false, true, 11f, 8f));
+        bottom.add(new Key("123", null, null, null, 1.1f, KeyAction.OPEN_NUMBER,
+                false, true, 12f, 8f));
+        bottom.add(new Key("，", null, "。", "，", 1.1f, KeyAction.PUNCTUATION,
+                false, false, 21f, 8f, new String[]{"，", "。", "…", "！", "？"}));
+        // The space key absorbs the former period slot and keeps the
+        // shared tap-space / hold-voice behaviour, so no duplicate voice key
+        // is exposed.
+        bottom.add(new Key("空格", null, null, null, 3.7f, KeyAction.SPACE,
+                false, false, 12f, 8f));
+        bottom.add(new Key("中/英", null, null, null, 1.05f,
+                KeyAction.TOGGLE_LANGUAGE, false, true, 11.5f, 8f));
+        bottom.add(new Key(enterLabel, null, null, null, 1.0f, KeyAction.ENTER,
+                false, true, enterLabel.length() > 1 ? 11.5f : 21f, 8f));
+        bottom.add(new Key("⌫", null, null, null, 1.3f, KeyAction.BACKSPACE,
+                true, true, 21f, 8f));
+        rows.add(bottom);
     }
 
     private Key filler(float weight) {
@@ -549,6 +721,7 @@ public final class KeyboardView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        updateBackgroundShader();
         layoutRects();
     }
 
@@ -566,7 +739,8 @@ public final class KeyboardView extends View {
         boolean landscape = getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
         boolean split = landscape && (page == Page.CN_QWERTY || page == Page.EN_QWERTY
-                || page == Page.T9 || page == Page.FOURTEEN || page == Page.WUBI)
+                || page == Page.T9 || page == Page.FOURTEEN || page == Page.WUBI
+                || page == Page.CANGJIE)
                 && rows.size() >= 3;
         float splitGap = Math.max(dp(18f), width * 0.045f);
         float halfWidth = (available - splitGap) / 2f;
@@ -664,10 +838,15 @@ public final class KeyboardView extends View {
         float density = getResources().getDisplayMetrics().density;
         float scaledDensity = getResources().getDisplayMetrics().scaledDensity;
         float radius = 8 * density * heightScale;
-        for (Row row : rows) {
-            for (Key k : row.keys) {
+        boolean mergedMorse = page == Page.MORSE && rows.size() >= 4;
+        for (int r = 0; r < rows.size(); r++) {
+            if (mergedMorse && r < 3) continue;
+            for (Key k : rows.get(r).keys) {
                 drawKey(canvas, k, density, scaledDensity, radius);
             }
+        }
+        if (mergedMorse) {
+            drawMorseBigKeys(canvas, density, scaledDensity, radius);
         }
         for (Key k : extraKeys) {
             drawKey(canvas, k, density, scaledDensity, radius);
@@ -726,7 +905,8 @@ public final class KeyboardView extends View {
             String[] parts = {"中", "/", "英"};
             Typeface normal = Typeface.create("sans-serif-medium", Typeface.NORMAL);
             Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
-            int active = english ? 2 : 0;
+            int active = page == Page.MORSE
+                    ? (morseChinese ? 0 : 2) : (english ? 2 : 0);
             float width = 0f;
             for (int i = 0; i < parts.length; i++) {
                 textPaint.setTypeface(i == active ? bold : normal);
@@ -769,6 +949,68 @@ public final class KeyboardView extends View {
                 canvas.drawText(k.hint, k.rect.right - pad, hy, hintPaint);
             }
         }
+    }
+
+    private void drawMorseBigKeys(Canvas canvas, float density,
+                                  float scaledDensity, float radius) {
+        if (rows.size() < 3) return;
+        Row first = rows.get(0);
+        Row last = rows.get(2);
+        if (first.keys.size() < 2 || last.keys.size() < 2) return;
+        RectF left = new RectF(first.keys.get(0).rect);
+        left.top = first.keys.get(0).rect.top;
+        left.bottom = last.keys.get(0).rect.bottom;
+        RectF right = new RectF(first.keys.get(1).rect);
+        right.top = first.keys.get(1).rect.top;
+        right.bottom = last.keys.get(1).rect.bottom;
+        boolean leftPressed = false;
+        boolean rightPressed = false;
+        for (int r = 0; r < 3; r++) {
+            Row row = rows.get(r);
+            if (row.keys.size() >= 2) {
+                leftPressed |= row.keys.get(0).pressed;
+                rightPressed |= row.keys.get(1).pressed;
+            }
+        }
+        drawMorseBigKey(canvas, left, true, leftPressed, density,
+                scaledDensity, radius);
+        drawMorseBigKey(canvas, right, false, rightPressed, density,
+                scaledDensity, radius);
+    }
+
+    private void drawMorseBigKey(Canvas canvas, RectF rect, boolean dot,
+                                 boolean pressed, float density, float scaledDensity,
+                                 float radius) {
+        keyPaint.setStyle(Paint.Style.FILL);
+        keyPaint.setColor(pressed ? palette.pressedKeyBg : palette.keyBg);
+        canvas.drawRoundRect(rect, radius, radius, keyPaint);
+        if ((palette.keyStroke >>> 24) != 0) {
+            keyPaint.setStyle(Paint.Style.STROKE);
+            keyPaint.setStrokeWidth(Math.max(1f, density * 1.1f));
+            keyPaint.setColor(palette.keyStroke);
+            canvas.drawRoundRect(rect, radius, radius, keyPaint);
+            keyPaint.setStyle(Paint.Style.FILL);
+        }
+        float cx = rect.centerX();
+        float cy = rect.centerY() - 9f * density * heightScale;
+        keyPaint.setColor(pressed ? palette.accent : palette.text);
+        if (dot) {
+            float r = Math.min(20f * density * heightScale,
+                    Math.min(rect.width(), rect.height()) * 0.16f);
+            canvas.drawCircle(cx, cy, r, keyPaint);
+        } else {
+            float dashW = Math.min(rect.width() * 0.44f, 112f * density * heightScale);
+            float dashH = 15f * density * heightScale;
+            canvas.drawRoundRect(new RectF(cx - dashW / 2f, cy - dashH / 2f,
+                    cx + dashW / 2f, cy + dashH / 2f), dashH / 2f, dashH / 2f, keyPaint);
+        }
+        subPaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        subPaint.setTextAlign(Paint.Align.CENTER);
+        subPaint.setColor(palette.subText);
+        subPaint.setTextSize(13f * scaledDensity * heightScale);
+        Paint.FontMetrics fm = subPaint.getFontMetrics();
+        float sy = cy + 40f * density * heightScale - (fm.ascent + fm.descent) / 2f;
+        canvas.drawText(dot ? "点 · 短" : "横 · 长", cx, sy, subPaint);
     }
 
     private void drawMic(Canvas canvas, Key k, float density) {
@@ -856,14 +1098,23 @@ public final class KeyboardView extends View {
 
     private void openPunctuationPopup(Key k) {
         if (k == null || k.payload == null || k.payload.isEmpty()) return;
-        popupValues[0] = k.payload;
-        popupValues[1] = k.hint == null ? "" : k.hint;
-        popupValues[2] = null;
-        popupCaptions[0] = "";
-        popupCaptions[1] = "";
-        popupCaptions[2] = "";
-        popupCount = 2;
-        popupIndex = 1;
+        if (k.choices != null && k.choices.length > 0) {
+            popupCount = Math.min(k.choices.length, popupValues.length);
+            for (int i = 0; i < popupCount; i++) {
+                popupValues[i] = k.choices[i];
+                popupCaptions[i] = "";
+            }
+            popupIndex = Math.min(1, popupCount - 1);
+        } else {
+            popupValues[0] = k.payload;
+            popupValues[1] = k.hint == null ? "" : k.hint;
+            popupValues[2] = null;
+            popupCaptions[0] = "";
+            popupCaptions[1] = "";
+            popupCaptions[2] = "";
+            popupCount = 2;
+            popupIndex = 1;
+        }
         popupOpen = true;
         k.pressed = false;
         computePopupRects(k);
@@ -904,13 +1155,16 @@ public final class KeyboardView extends View {
         float density = getResources().getDisplayMetrics().density;
         float threshold = Math.max(8f * density,
                 Math.min(24f * density * heightScale, k.rect.width() * 0.42f));
+        if (popupCount > 3) threshold *= 0.75f;
         float dx = fingerX - downX;
         if (popupCount <= 2) {
             return dx < -threshold ? 0 : 1;
         }
-        if (dx < -threshold) return 0;
-        if (dx > threshold) return 2;
-        return 1;
+        int steps = (int) Math.floor(Math.abs(dx) / threshold);
+        if (dx < 0) {
+            return Math.max(0, 1 - steps);
+        }
+        return Math.min(popupCount - 1, 1 + steps);
     }
 
     private void closePopup() {

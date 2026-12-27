@@ -60,11 +60,15 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    private GradientDrawable inkWashBackground() {
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{p.windowBg, p.utilityBarBg});
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         final boolean dark = Prefs.isDark(this);
-        setTheme(dark ? android.R.style.Theme_DeviceDefault_NoActionBar
-                : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        setTheme(dark ? R.style.MohaiThemeDark : R.style.MohaiThemeLight);
         p = UiPalette.of(dark);
         super.onCreate(savedInstanceState);
         Window window = getWindow();
@@ -97,7 +101,7 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(p.windowBg);
+        scroll.setBackground(inkWashBackground());
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(14), dp(16), dp(28));
@@ -109,7 +113,7 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         title.setText("语音与翻译模型");
         title.setTextSize(21f);
         title.setTextColor(p.text);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(Typeface.create("serif", Typeface.BOLD));
         root.addView(title);
 
         TextView intro = new TextView(this);

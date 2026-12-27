@@ -305,6 +305,55 @@ if os.path.exists(COMMON_EXTRA):
                 else:
                     common_extra_boosted += 1
 
+# OpenSubtitles 中文口语词频表（MIT）筛出的常用新词：只补现有词库没有的词。
+FREQ_EXTRA = os.path.join(os.path.dirname(__file__), 'freq-extra-words.txt')
+freq_extra_new = 0
+if os.path.exists(FREQ_EXTRA):
+    with open(FREQ_EXTRA, encoding='utf-8') as f:
+        for line in f:
+            line = line.rstrip('\n')
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 8) or w in word_dict:
+                continue
+            try:
+                freq = int(parts[1])
+            except ValueError:
+                continue
+            if freq <= 0:
+                continue
+            word_dict[w] = max(20, min(30000, freq))
+            freq_extra_new += 1
+
+# 从 wuhgit/CustomPinyinDictionary（CC-BY-SA-4.0）的百万词库中人工挑选的
+# 常用短语/现代词条；只补缺失，不覆盖旧词条。
+WUHGIT_EXTRA = os.path.join(os.path.dirname(__file__), 'wuhgit-extra-words.txt')
+wuhgit_extra_new = 0
+if os.path.exists(WUHGIT_EXTRA):
+    with open(WUHGIT_EXTRA, encoding='utf-8') as f:
+        for line in f:
+            line = line.rstrip('\n')
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 8) or w in word_dict:
+                continue
+            try:
+                freq = int(parts[1])
+            except ValueError:
+                continue
+            if freq <= 0:
+                continue
+            word_dict[w] = max(20, min(30000, freq))
+            wuhgit_extra_new += 1
+
 words = sorted(word_dict.items(), key=lambda x: -x[1])
 word_rows = []
 for w, freq in words:
@@ -337,6 +386,7 @@ print('chars', len(chars), 'pinyin_keys', len(char_by_pinyin), 'word_rows', len(
 print('jieba_extra_added', jieba_extra_added)
 print('thuocl_extra_added', thuocl_extra_added)
 print('common_extra_new', common_extra_new, 'common_extra_boosted', common_extra_boosted)
+print('freq_extra_new', freq_extra_new, 'wuhgit_extra_new', wuhgit_extra_new)
 for p in ['ni','hao','wo','shi','xian','nihao','nihaoma','lv','nv']:
     print(p, [x[0] for x in char_by_pinyin.get(p, [])[:8]])
 print('assets:')

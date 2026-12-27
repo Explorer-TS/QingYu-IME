@@ -29,11 +29,15 @@ public class PinyinCheck {
         PinyinEngine e = new PinyinEngine();
         e.load(new FileInputStream("app/src/main/assets/dict/chars.tsv.gz"),
                new FileInputStream("app/src/main/assets/dict/words.tsv.gz"));
+        e.loadExtra(new FileInputStream("app/src/main/assets/dict/extra-words.tsv.gz"));
+        System.out.println((e.extraWordCount() > 900000 ? "OK  " : "FAIL")
+                + " extra coverage words=" + e.extraWordCount());
+        if (e.extraWordCount() <= 900000) failed++;
         english = new EnglishDictionary();
         english.load(new FileInputStream("app/src/main/assets/dict/english.tsv.gz"));
-        String customPinyin = e.pinyinForText("轻语输入法");
-        String customT9 = e.t9ForText("轻语输入法");
-        if (!"qingyushurufa".equals(customPinyin) || !"7464987487832".equals(customT9)) {
+        String customPinyin = e.pinyinForText("墨海输入法");
+        String customT9 = e.t9ForText("墨海输入法");
+        if (!"mohaishurufa".equals(customPinyin) || !"664247487832".equals(customT9)) {
             System.out.println("FAIL custom word pinyin=" + customPinyin + " t9=" + customT9);
             failed++;
         } else {
@@ -53,8 +57,8 @@ public class PinyinCheck {
         expect(e, false, "nihaoma", "你好吗", "你好吗");
         expect(e, false, "shenduqiusuo", "深度求索", "深度求索");
         expect(e, false, "qiusuo", "求索", "求索");
-        expect(e, false, "nihaoshijie", "你好", null);
-        expect(e, false, "wobuzhidao", "我", null);
+        expect(e, false, "nihaoshijie", "你好世界", "你好");
+        expect(e, false, "wobuzhidao", "我不知道", "我");
         expect(e, false, "zhongguo", "中国", null);
         expect(e, false, "xianzai", "现在", null);
         expect(e, false, "hello", "hello", null);
@@ -106,12 +110,37 @@ public class PinyinCheck {
         }
         boolean fullGuess = false;
         for (Candidate x : step) {
-            if (x.consume == "nihaoshijie".length() && !x.text.equals("nihaoshijie")) {
+            if (x.consume == "nihaoshijie".length() && "你好世界".equals(x.text)) {
                 fullGuess = true;
             }
         }
-        System.out.println((fullGuess ? "FAIL" : "OK  ") + " no full-sentence guess for nihaoshijie");
-        if (fullGuess) failed++;
+        System.out.println((fullGuess ? "OK  " : "FAIL") + " full-sentence guess for nihaoshijie");
+        if (!fullGuess) failed++;
+        // 简拼 (initials-only) inference.
+        expect(e, false, "nh", "你好", null);
+        expect(e, false, "wm", "我们", null);
+        expect(e, false, "wsm", "为什么", null);
+        expect(e, false, "zgr", "中国人", null);
+        // The large coverage layer answers exact rare words but does not steal
+        // ranking from the core dictionary or respond to a partial pinyin.
+        expect(e, false, "aaitaren", "阿埃塔人", null);
+        boolean partialExtra = false;
+        for (Candidate x : e.candidatesForPinyin("aaitare", 100)) {
+            if ("阿埃塔人".equals(x.text)) partialExtra = true;
+        }
+        System.out.println((partialExtra ? "FAIL" : "OK  ") + " extra layer requires exact pinyin");
+        if (partialExtra) failed++;
+        // Long pinyin infers a multi-word sentence, not just the first word.
+        expect(e, false, "jinwantianqi", "今晚天气", null);
+        expect(e, false, "woxiangqubeijing", "我想去北京", null);
+        expect(e, false, "zheshishenme", "这是什么", null);
+        // Trailing partial syllable must not produce a full-sentence guess.
+        boolean partialGuess = false;
+        for (Candidate x : e.candidatesForPinyin("woxiangq", 100)) {
+            if (x.consume == "woxiangq".length() && x.corrected) partialGuess = true;
+        }
+        System.out.println((partialGuess ? "FAIL" : "OK  ") + " no repaired guess for partial woxiangq");
+        if (partialGuess) failed++;
         System.out.println(failed == 0 ? "ALL PASS" : ("FAILED " + failed));
         if (failed != 0) System.exit(1);
     }

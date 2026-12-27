@@ -1,5 +1,9 @@
-QingYu IME (轻语输入法)
+Mohai IME (墨海输入法), formerly QingYu IME (轻语输入法)
 Copyright 2026 the QingYu IME contributors.
+
+This project was officially renamed from QingYu IME (轻语输入法) to Mohai IME
+(墨海输入法). The Android package name com.local.qingyuime and the original
+copyright attribution are retained for upgrade compatibility and continuity.
 
 This product is licensed under the Apache License, Version 2.0
 (see LICENSE).

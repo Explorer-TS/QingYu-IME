@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -31,6 +32,24 @@ public final class PinyinEngine {
     private static final int MAX_WORD_LETTERS = 30;
     private static final double WORD_BONUS = 2.0;
     private static final double CHAR_PENALTY = 8.0;
+    /** Longest word that can be reached from one initial abbreviation. */
+    private static final int MAX_INITIAL_LETTERS = 8;
+    /** Minimum letter count before inferring a multi-word sentence. */
+    private static final int MIN_SENTENCE_LETTERS = 8;
+    /** Small cost per segment, so longer words beat splitting into more pieces. */
+    private static final double SEGMENT_PENALTY = 2.0;
+    /** How many full-sentence hypotheses the 26-key decoder offers. */
+    private static final int SENTENCE_BEAM = 8;
+    /** How many homophone characters / words each segment tries. */
+    private static final int SENTENCE_CHAR_TOP = 4;
+    private static final int SENTENCE_WORD_TOP = 2;
+    /** 简拼 buckets are small; inspect more words so common phrases take part. */
+    private static final int INITIALS_WORD_TOP = 24;
+    private static final int MIN_INITIALS_WORD_FREQ = 50;
+    /** Blend character familiarity into word scores (频次校准). */
+    private static final double WORD_CHAR_SUPPORT = 0.25;
+    /** Minimum confidence for a repaired long sentence. */
+    private static final double MIN_REPAIR_SCORE = 2.0;
 
     private volatile boolean ready;
     private String loadError;
@@ -48,7 +67,11 @@ public final class PinyinEngine {
     private final Map<String, List<WordEntry>> fuzzyWordsByT9 = new HashMap<>();
     private final Map<String, List<CharEntry>> prefixCharsByPinyin = new HashMap<>();
     private final Map<Character, CharEntry> primaryChar = new HashMap<>();
+    /** Word -> 简拼 initials (e.g. 中国人 zgr). */
+    private final Map<String, List<WordEntry>> wordsByInitials = new HashMap<>();
     private static final char[] LETTER_DIGIT = new char[26];
+    /** 0 same, 1 orthogonal neighbour, 2 diagonal neighbour, 3 far key. */
+    private static final byte[] KEY_DISTANCE = new byte[26 * 26];
 
     static {
         String[] groups = {"abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"};
@@ -57,6 +80,36 @@ public final class PinyinEngine {
                 LETTER_DIGIT[groups[i].charAt(j) - 'a'] = (char) ('2' + i);
             }
         }
+        String[] rows = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+        int[] offsets = {0, 1, 2};
+        for (int r = 0; r < rows.length; r++) {
+            for (int ca = 0; ca < rows[r].length(); ca++) {
+                char a = rows[r].charAt(ca);
+                for (int rr = 0; rr < rows.length; rr++) {
+                    for (int cb = 0; cb < rows[rr].length(); cb++) {
+                        char b = rows[rr].charAt(cb);
+                        int dx = Math.abs((ca + offsets[r]) - (cb + offsets[rr]));
+                        int dy = Math.abs(r - rr);
+                        int dist;
+                        if (a == b) {
+                            dist = 0;
+                        } else if (dx + dy == 1) {
+                            dist = 1;
+                        } else if (Math.max(dx, dy) == 1) {
+                            dist = 2;
+                        } else {
+                            dist = 3;
+                        }
+                        KEY_DISTANCE[(a - 'a') * 26 + (b - 'a')] = (byte) dist;
+                    }
+                }
+            }
+        }
+    }
+
+    private static int keyDistance(char a, char b) {
+        if (a < 'a' || a > 'z' || b < 'a' || b > 'z') return 3;
+        return KEY_DISTANCE[(a - 'a') * 26 + (b - 'a')];
     }
 
     private static final class CharEntry {
@@ -120,6 +173,101 @@ public final class PinyinEngine {
         }
     }
 
+    /** One repaired long pinyin string, kept with its edit position. */
+    private static final class SentenceRepair {
+        final String corrected;
+        final String text;
+        final String reading;
+        final int markStart;
+        final int markEnd;
+        final boolean swap;
+        final int priority;
+        final double score;
+
+        SentenceRepair(String corrected, String text, String reading, int markStart,
+                       int markEnd, boolean swap, int priority, double score) {
+            this.corrected = corrected;
+            this.text = text;
+            this.reading = reading == null ? "" : reading;
+            this.markStart = markStart;
+            this.markEnd = markEnd;
+            this.swap = swap;
+            this.priority = priority;
+            this.score = score;
+        }
+    }
+
+    /**
+     * Optional exact-match layer for the large third-party word list. Entries
+     * are stored as UTF-8 bytes ("pinyin\tword\n") sorted by pinyin with an
+     * offset table, so a million entries cost tens of MB instead of a huge
+     * object graph. Only full 26-key pinyin lookups consult it.
+     */
+    private static final class ExtraWords {
+        final byte[] data;
+        final int size;
+        final int[] offsets;
+        final int count;
+
+        ExtraWords(byte[] data, int size, int[] offsets, int count) {
+            this.data = data;
+            this.size = size;
+            this.offsets = offsets;
+            this.count = count;
+        }
+
+        int comparePinyin(int index, String key) {
+            int start = offsets[index];
+            int end = start;
+            while (end < size && data[end] != '\t') end++;
+            int len = end - start;
+            int n = Math.min(len, key.length());
+            for (int i = 0; i < n; i++) {
+                int a = data[start + i] & 0xff;
+                int b = key.charAt(i);
+                if (a != b) return a - b;
+            }
+            return len - key.length();
+        }
+
+        int findFirst(String pinyin) {
+            int lo = 0;
+            int hi = count - 1;
+            int found = -1;
+            while (lo <= hi) {
+                int mid = (lo + hi) >>> 1;
+                int cmp = comparePinyin(mid, pinyin);
+                if (cmp < 0) {
+                    lo = mid + 1;
+                } else if (cmp > 0) {
+                    hi = mid - 1;
+                } else {
+                    found = mid;
+                    hi = mid - 1;
+                }
+            }
+            return found;
+        }
+
+        String wordAt(int index) {
+            int start = offsets[index];
+            int tab = start;
+            while (tab < size && data[tab] != '\t') tab++;
+            int begin = tab + 1;
+            int end = begin;
+            while (end < size && data[end] != '\n') end++;
+            if (begin > end) return "";
+            return new String(data, begin, end - begin, StandardCharsets.UTF_8);
+        }
+    }
+
+    private String lastRepairInput;
+    private List<SentenceRepair> lastRepairResult = Collections.emptyList();
+    private boolean t9IndexReady;
+    private boolean fourteenIndexReady;
+    private boolean fuzzyT9IndexReady;
+    private volatile ExtraWords extraWords;
+
     public boolean isReady() {
         return ready;
     }
@@ -147,14 +295,68 @@ public final class PinyinEngine {
             buildPrefixIndex();
             loadWords(wordsGzip);
             buildNextCharIndex();
-            buildT9Index();
-            build14Index();
-            buildFuzzyIndex();
+            // 26-key fuzzy pinyin is used on almost every nasal input; keep it.
+            buildFuzzyPinyinIndex();
+            buildInitialsIndex();
+            // T9/14-key and their fuzzy projections are built on first use so the
+            // default 26-key layout does not pay for four duplicate dictionaries.
             ready = true;
         } catch (IOException | RuntimeException e) {
             loadError = e.toString();
             throw e;
         }
+    }
+
+    /**
+     * Loads the optional exact-match layer: gzip text lines "word<TAB>pinyin",
+     * sorted by pinyin. Kept separate so a missing/failed extra asset never
+     * prevents the main dictionary from loading.
+     */
+    public synchronized void loadExtra(InputStream extraGzip) throws IOException {
+        if (extraGzip == null || extraWords != null) return;
+        byte[] data = new byte[1 << 22];
+        int[] offsets = new int[1 << 18];
+        int size = 0;
+        int count = 0;
+        String lastPinyin = null;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new GZIPInputStream(extraGzip, 65536), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                int tab = line.indexOf('\t');
+                if (tab <= 0 || tab + 1 >= line.length()) continue;
+                String word = line.substring(0, tab);
+                String py = line.substring(tab + 1);
+                if (!isAsciiLetters(py)) continue;
+                if (lastPinyin != null && py.compareTo(lastPinyin) < 0) continue;
+                byte[] pyBytes = py.getBytes(StandardCharsets.US_ASCII);
+                byte[] wordBytes = word.getBytes(StandardCharsets.UTF_8);
+                int need = pyBytes.length + wordBytes.length + 2;
+                if (size + need > data.length) {
+                    int cap = data.length;
+                    while (cap < size + need) cap <<= 1;
+                    data = Arrays.copyOf(data, cap);
+                }
+                if (count == offsets.length) {
+                    offsets = Arrays.copyOf(offsets, offsets.length << 1);
+                }
+                offsets[count++] = size;
+                System.arraycopy(pyBytes, 0, data, size, pyBytes.length);
+                size += pyBytes.length;
+                data[size++] = '\t';
+                System.arraycopy(wordBytes, 0, data, size, wordBytes.length);
+                size += wordBytes.length;
+                data[size++] = '\n';
+                lastPinyin = py;
+            }
+        }
+        if (count == 0) return;
+        extraWords = new ExtraWords(data, size, offsets, count);
+    }
+
+    public int extraWordCount() {
+        ExtraWords extra = extraWords;
+        return extra == null ? 0 : extra.count;
     }
 
     private void loadChars(InputStream in) throws IOException {
@@ -266,6 +468,99 @@ public final class PinyinEngine {
         }
     }
 
+    /**
+     * Index words by their pinyin initials so that typing only the first letter
+     * of each syllable (简拼, e.g. zgr / nihao -> nh) still reaches the word.
+     * The tone column already carries syllable boundaries, so the initials are
+     * read without re-segmenting the joined pinyin.
+     */
+    private void buildInitialsIndex() {
+        for (List<WordEntry> list : wordsByPinyin.values()) {
+            for (WordEntry w : list) {
+                String initials = initialsForWord(w);
+                if (initials == null || initials.length() < 2) continue;
+                List<WordEntry> bucket = wordsByInitials.get(initials);
+                if (bucket == null) {
+                    bucket = new ArrayList<>();
+                    wordsByInitials.put(initials, bucket);
+                }
+                bucket.add(w);
+            }
+        }
+        Comparator<WordEntry> byFreq = new Comparator<WordEntry>() {
+            @Override
+            public int compare(WordEntry a, WordEntry b) {
+                return Integer.compare(b.freq, a.freq);
+            }
+        };
+        for (Map.Entry<String, List<WordEntry>> e : wordsByInitials.entrySet()) {
+            List<WordEntry> list = e.getValue();
+            Collections.sort(list, byFreq);
+            Map<String, WordEntry> unique = new LinkedHashMap<>();
+            for (WordEntry w : list) {
+                if (!unique.containsKey(w.word)) unique.put(w.word, w);
+                if (unique.size() >= 64) break;
+            }
+            e.setValue(new ArrayList<>(unique.values()));
+        }
+    }
+
+    private String initialsForWord(WordEntry w) {
+        if (w == null) return "";
+        String tone = w.tone;
+        if (tone != null && !tone.isEmpty()) {
+            int syllables = 1;
+            for (int i = 0; i < tone.length(); i++) {
+                if (tone.charAt(i) == ' ') syllables++;
+            }
+            int chars = w.word.codePointCount(0, w.word.length());
+            if (syllables == chars && syllables >= 2) {
+                StringBuilder b = new StringBuilder(syllables);
+                boolean atStart = true;
+                boolean ok = true;
+                for (int i = 0; i < tone.length() && ok; i++) {
+                    char c = tone.charAt(i);
+                    if (c == ' ') {
+                        atStart = true;
+                        continue;
+                    }
+                    if (atStart) {
+                        char lower = Character.toLowerCase(c);
+                        if (lower >= 'a' && lower <= 'z') {
+                            b.append(lower);
+                        } else {
+                            ok = false;
+                        }
+                        atStart = false;
+                    }
+                }
+                if (ok && b.length() == syllables) return b.toString();
+            }
+        }
+        return initialsForPinyin(w.pinyin);
+    }
+
+    /** Fallback: greedily split joined pinyin into known syllables. */
+    private String initialsForPinyin(String pinyin) {
+        if (pinyin == null || pinyin.isEmpty()) return "";
+        StringBuilder b = new StringBuilder();
+        int n = pinyin.length();
+        int i = 0;
+        while (i < n) {
+            int end = -1;
+            for (int len = Math.min(MAX_SYLLABLE_LETTERS, n - i); len >= 1; len--) {
+                if (charsByPinyin.containsKey(pinyin.substring(i, i + len))) {
+                    end = i + len;
+                    break;
+                }
+            }
+            if (end < 0) return "";
+            b.append(pinyin.charAt(i));
+            i = end;
+        }
+        return b.length() >= 2 ? b.toString() : "";
+    }
+
     private static boolean isHanCodePoint(int cp) {
         return Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN;
     }
@@ -352,6 +647,23 @@ public final class PinyinEngine {
             }
         }
         return best;
+    }
+
+    /**
+     * Sum of log frequencies of the characters inside a word. Words made of
+     * very common characters are usually more useful for IME candidates than
+     * rare ones with a similar corpus count (e.g. 你好 vs 南海).
+     */
+    private double charSupport(String word) {
+        if (word == null || word.isEmpty()) return 0;
+        double sum = 0;
+        for (int i = 0; i < word.length(); ) {
+            int cp = word.codePointAt(i);
+            CharEntry c = primaryChar.get((char) cp);
+            if (c != null) sum += Math.log(c.freq + 1.0);
+            i += Character.charCount(cp);
+        }
+        return sum;
     }
 
     /** Common characters for an incomplete pinyin prefix such as "s" or "sh". */
@@ -465,6 +777,24 @@ public final class PinyinEngine {
             b.append(c.tone);
         }
         return b.toString();
+    }
+
+    private synchronized void ensureT9Index() {
+        if (t9IndexReady || !ready) return;
+        buildT9Index();
+        t9IndexReady = true;
+    }
+
+    private synchronized void ensure14Index() {
+        if (fourteenIndexReady || !ready) return;
+        build14Index();
+        fourteenIndexReady = true;
+    }
+
+    private synchronized void ensureFuzzyT9Index() {
+        if (fuzzyT9IndexReady || !ready) return;
+        buildFuzzyT9Index();
+        fuzzyT9IndexReady = true;
     }
 
     private void buildT9Index() {
@@ -602,7 +932,7 @@ public final class PinyinEngine {
      * Both 26-key pinyin and T9 (where the extra g is the digit 4 after n's
      * digit 6) look up the same normalized index.
      */
-    private void buildFuzzyIndex() {
+    private void buildFuzzyPinyinIndex() {
         for (Map.Entry<String, List<CharEntry>> e : charsByPinyin.entrySet()) {
             String key = nasalNormalize(e.getKey());
             if (key.isEmpty()) continue;
@@ -643,7 +973,22 @@ public final class PinyinEngine {
         for (List<WordEntry> list : fuzzyWordsByPinyin.values()) {
             Collections.sort(list, wordCmp);
         }
+    }
 
+    private void buildFuzzyT9Index() {
+        Comparator<CharEntry> charCmp = new Comparator<CharEntry>() {
+            @Override
+            public int compare(CharEntry a, CharEntry b) {
+                if (a.primary != b.primary) return a.primary ? -1 : 1;
+                return Integer.compare(b.freq, a.freq);
+            }
+        };
+        Comparator<WordEntry> wordCmp = new Comparator<WordEntry>() {
+            @Override
+            public int compare(WordEntry a, WordEntry b) {
+                return Integer.compare(b.freq, a.freq);
+            }
+        };
         // T9 projections: normalized pinyin -> digit code.
         for (Map.Entry<String, List<CharEntry>> e : fuzzyCharsByPinyin.entrySet()) {
             String code = toT9(e.getKey());
@@ -716,6 +1061,19 @@ public final class PinyinEngine {
         return input.contains("an") || input.contains("en") || input.contains("in");
     }
 
+    /**
+     * Interjection-only syllables (嗯 n / 嗯 ng / 呒 m / 噷 hm) should not make
+     * a 简拼 string look like normal pinyin, e.g. "nh" is 你好, not n + h.
+     */
+    private static boolean isAuxiliarySyllable(String py) {
+        return "n".equals(py) || "m".equals(py) || "ng".equals(py)
+                || "hm".equals(py) || "hng".equals(py);
+    }
+
+    private boolean hasSyllable(String py) {
+        return !isAuxiliarySyllable(py) && charsByPinyin.containsKey(py);
+    }
+
     public static boolean isAsciiLetters(String s) {
         if (s == null || s.isEmpty()) return false;
         for (int i = 0; i < s.length(); i++) {
@@ -783,33 +1141,56 @@ public final class PinyinEngine {
             addChars(exact, seen, single, n, 80);
             addWords(exact, seen, words, n, 20);
         } else {
-            // Whole known words come first. If the complete pinyin has no word,
-            // do not invent a whole-sentence reading; offer the first word and
-            // first-syllable characters so the user can pick step by step.
+            // Whole known words come first. When the complete pinyin is not a
+            // single word, infer a multi-word sentence for long input, and fall
+            // back to 简拼 (initials) when the letters cannot be read as pinyin.
             addWords(exact, seen, words, n, 22);
+            // An exact full-pinyin match from the large coverage list outranks
+            // speculative sentence guesses built from the core dictionary.
+            addExtraCandidates(exact, seen, s);
             List<CharEntry> wholePrefixChars = prefixCharsByPinyin.get(s);
             if (wholePrefixChars != null) {
                 addChars(exact, seen, wholePrefixChars, n, 80);
             }
             if (n >= 2) {
+                boolean pinyinLike = isPinyinLike(s);
+                if (n >= MIN_SENTENCE_LETTERS && parseAllPinyin(s)) {
+                    addFullSegmentation(exact, seen, s, n, true);
+                }
+                List<TypoFix> typos = typoFixesIfAllowed(s);
+                boolean strongTypo = !typos.isEmpty() && typos.get(0).priority <= 1;
+                // A swapped pair or a finger landing on a neighbour key is a
+                // clear typo; weaker edits leave room for 简拼 readings.
+                if (strongTypo) {
+                    addTypoCandidates(exact, seen, s, typos);
+                }
+                if (!pinyinLike) {
+                    addInitialsCandidates(exact, seen, s);
+                }
+                if (n >= 4 && !pinyinLike) {
+                    addSentenceRepairs(exact, seen, s);
+                }
                 String wordPrefix = longestWordPrefix(s, true);
                 if (wordPrefix != null) {
                     addWords(exact, seen, wordsByPinyin.get(wordPrefix),
                             wordPrefix.length(), 14);
                 }
-                List<TypoFix> typos = typoFixesIfAllowed(s);
-                if (!typos.isEmpty()) {
+                if (!strongTypo && !typos.isEmpty()) {
                     addTypoCandidates(exact, seen, s, typos);
                 }
-                if (isPinyinLike(s)) {
+                if (pinyinLike) {
                     String prefix = longestPrefix(s, true);
                     if (prefix != null) {
                         addChars(exact, seen, charsByPinyin.get(prefix),
                                 prefix.length(), 18);
                     }
+                    // Whole-word 简拼 that collides with a pinyin prefix, e.g.
+                    // "sh" -> 上海 / 生活, kept after normal pinyin readings.
+                    addInitialsWords(exact, seen, s, 6);
                 }
             }
         }
+        addExtraCandidates(exact, seen, s);
         addRaw(exact, seen, s, n);
         List<Candidate> corrections = new ArrayList<>();
         addFuzzyPinyin(corrections, new HashSet<String>(), s, n);
@@ -823,10 +1204,18 @@ public final class PinyinEngine {
     public PinyinCorrection correctionForPinyin(String input) {
         if (!ready || input == null || input.isEmpty() || !isAsciiLetters(input)) return null;
         List<TypoFix> fixes = typoFixesIfAllowed(input);
-        if (fixes.isEmpty()) return null;
-        TypoFix best = fixes.get(0);
-        return new PinyinCorrection(input, best.corrected, best.markStart,
-                best.markEnd, best.swap);
+        if (!fixes.isEmpty()) {
+            TypoFix best = fixes.get(0);
+            return new PinyinCorrection(input, best.corrected, best.markStart,
+                    best.markEnd, best.swap);
+        }
+        List<SentenceRepair> repairs = sentenceRepairs(input);
+        if (!repairs.isEmpty()) {
+            SentenceRepair best = repairs.get(0);
+            return new PinyinCorrection(input, best.corrected, best.markStart,
+                    best.markEnd, best.swap);
+        }
+        return null;
     }
 
     private List<TypoFix> typoFixesIfAllowed(String s) {
@@ -864,13 +1253,15 @@ public final class PinyinEngine {
             for (char c = 'a'; c <= 'z'; c++) {
                 if (c == s.charAt(i)) continue;
                 String v = s.substring(0, i) + c + s.substring(i + 1);
-                addTypoFix(best, v, i, i + 1, false, 2);
+                int dist = keyDistance(s.charAt(i), c);
+                int priority = dist == 1 ? 2 : dist == 2 ? 3 : 4;
+                addTypoFix(best, v, i, i + 1, false, priority);
             }
         }
         // Extra letter: delete one letter.
         for (int i = 0; i < n; i++) {
             String v = s.substring(0, i) + s.substring(i + 1);
-            addTypoFix(best, v, i, i + 1, false, 3);
+            addTypoFix(best, v, i, i + 1, false, 5);
         }
         List<TypoFix> out = new ArrayList<>(best.values());
         Collections.sort(out, (a, b) -> {
@@ -936,6 +1327,7 @@ public final class PinyinEngine {
     public List<Candidate> candidatesForT9(String digits, int limit) {
         List<Candidate> exact = new ArrayList<>();
         if (!ready || digits == null || digits.isEmpty() || !isT9Digits(digits)) return exact;
+        ensureT9Index();
         int n = digits.length();
         Set<String> seen = new HashSet<>();
         addWords(exact, seen, wordsByT9.get(digits), n, 24);
@@ -960,6 +1352,7 @@ public final class PinyinEngine {
     public List<Candidate> candidatesFor14(String code, int limit) {
         List<Candidate> exact = new ArrayList<>();
         if (!ready || code == null || code.isEmpty() || !is14Code(code)) return exact;
+        ensure14Index();
         int n = code.length();
         Set<String> seen = new HashSet<>();
         addWords(exact, seen, wordsBy14.get(code), n, 24);
@@ -1018,7 +1411,7 @@ public final class PinyinEngine {
         for (int i = 0; i < n; i++) {
             if (!dp[i]) continue;
             for (int len = 1; len <= MAX_SYLLABLE_LETTERS && i + len <= n; len++) {
-                if (charsByPinyin.containsKey(s.substring(i, i + len))) {
+                if (hasSyllable(s.substring(i, i + len))) {
                     dp[i + len] = true;
                 }
             }
@@ -1046,8 +1439,24 @@ public final class PinyinEngine {
         return null;
     }
 
-    private void addFullSegmentation(List<Candidate> out, Set<String> seen,
-                                     String input, int n, boolean pinyin) {
+    /**
+     * Best full-length readings of {@code input} as a sequence of dictionary
+     * words and single characters. Empty when the string cannot be covered end
+     * to end by known syllables (a trailing partial syllable yields nothing).
+     */
+    private List<BeamState> bestSentenceStates(String input, boolean pinyin) {
+        return bestSentenceStates(input, pinyin, SENTENCE_BEAM,
+                SENTENCE_WORD_TOP, SENTENCE_CHAR_TOP);
+    }
+
+    /**
+     * Same DP with explicit beam and homophone breadth. The fast variant
+     * (beam 1, top 1) is used while scoring many typo-repair candidates.
+     */
+    private List<BeamState> bestSentenceStates(String input, boolean pinyin,
+                                               int beam, int wordTop, int charTop) {
+        if (!pinyin) ensureT9Index();
+        int n = input.length();
         List<BeamState>[] best = new List[n + 1];
         for (int i = 0; i <= n; i++) best[i] = new ArrayList<>();
         best[0].add(new BeamState("", "", 0.0));
@@ -1055,33 +1464,292 @@ public final class PinyinEngine {
         for (int start = 0; start < n; start++) {
             if (best[start].isEmpty()) continue;
             List<BeamState> states = best[start];
-            prune(states);
+            prune(states, beam);
             for (int end = start + 1; end <= Math.min(n, start + maxUnit); end++) {
                 String sub = input.substring(start, end);
                 List<WordEntry> wl = pinyin ? wordsByPinyin.get(sub) : wordsByT9.get(sub);
                 if (wl != null && !wl.isEmpty()) {
-                    WordEntry w = wl.get(0);
-                    for (BeamState st : states) {
-                        double sc = st.score + Math.log(w.freq + 1.0) + WORD_BONUS;
-                        best[end].add(new BeamState(st.text + w.word,
-                                joinReadings(st.reading, w.tone), sc));
+                    int take = Math.min(wordTop, wl.size());
+                    for (int wi = 0; wi < take; wi++) {
+                        WordEntry w = wl.get(wi);
+                        double base = Math.log(w.freq + 1.0) + WORD_BONUS
+                                - SEGMENT_PENALTY + WORD_CHAR_SUPPORT * charSupport(w.word);
+                        for (BeamState st : states) {
+                            best[end].add(new BeamState(st.text + w.word,
+                                    joinReadings(st.reading, w.tone), st.score + base));
+                        }
                     }
                 }
                 List<CharEntry> cl = pinyin ? charsByPinyin.get(sub) : charsByT9.get(sub);
                 if (cl != null && !cl.isEmpty()) {
-                    CharEntry c = cl.get(0);
-                    double penalty = CHAR_PENALTY + (c.primary ? 0.0 : 2.0);
-                    for (BeamState st : states) {
-                        double sc = st.score + Math.log(c.freq + 1.0) - penalty;
-                        best[end].add(new BeamState(st.text + c.ch,
-                                joinReadings(st.reading, c.tone), sc));
+                    int take = Math.min(charTop, cl.size());
+                    for (int ci = 0; ci < take; ci++) {
+                        CharEntry c = cl.get(ci);
+                        double base = Math.log(c.freq + 1.0)
+                                - (CHAR_PENALTY + (c.primary ? 0.0 : 2.0))
+                                - SEGMENT_PENALTY;
+                        for (BeamState st : states) {
+                            best[end].add(new BeamState(st.text + c.ch,
+                                    joinReadings(st.reading, c.tone), st.score + base));
+                        }
                     }
                 }
             }
         }
-        prune(best[n]);
+        prune(best[n], beam);
+        return best[n];
+    }
+
+    /** Single-best sentence, used while scoring typo repair variants. */
+    private BeamState bestSentenceOne(String input) {
+        List<BeamState> states = bestSentenceStates(input, true, 1, 1, 1);
+        return states.isEmpty() ? null : states.get(0);
+    }
+
+    private void addFullSegmentation(List<Candidate> out, Set<String> seen,
+                                     String input, int n, boolean pinyin) {
+        for (BeamState st : bestSentenceStates(input, pinyin)) {
+            if (!st.text.isEmpty()) addCandidate(out, seen, st.text, n, false, st.reading);
+        }
+    }
+
+    /**
+     * 简拼 inference: the whole input is a chain of syllable initials. Only
+     * dictionary words participate, so unknown initials do not produce a
+     * character-by-character guess.
+     */
+    private void addInitialsCandidates(List<Candidate> out, Set<String> seen, String input) {
+        int n = input.length();
+        List<BeamState>[] best = new List[n + 1];
+        for (int i = 0; i <= n; i++) best[i] = new ArrayList<>();
+        best[0].add(new BeamState("", "", 0.0));
+        for (int start = 0; start < n; start++) {
+            if (best[start].isEmpty()) continue;
+            List<BeamState> states = best[start];
+            prune(states, SENTENCE_BEAM);
+            for (int end = start + 2; end <= Math.min(n, start + MAX_INITIAL_LETTERS); end++) {
+                String sub = input.substring(start, end);
+                List<WordEntry> wl = wordsByInitials.get(sub);
+                if (wl == null || wl.isEmpty()) continue;
+                int take = Math.min(INITIALS_WORD_TOP, wl.size());
+                for (int wi = 0; wi < take; wi++) {
+                    WordEntry w = wl.get(wi);
+                    if (w.freq < MIN_INITIALS_WORD_FREQ) break;
+                    double base = Math.log(w.freq + 1.0) + WORD_BONUS
+                            - SEGMENT_PENALTY + WORD_CHAR_SUPPORT * charSupport(w.word);
+                    for (BeamState st : states) {
+                        best[end].add(new BeamState(st.text + w.word,
+                                joinReadings(st.reading, w.tone), st.score + base));
+                    }
+                }
+            }
+        }
+        prune(best[n], SENTENCE_BEAM);
         for (BeamState st : best[n]) {
             if (!st.text.isEmpty()) addCandidate(out, seen, st.text, n, false, st.reading);
+        }
+    }
+
+    private void addInitialsWords(List<Candidate> out, Set<String> seen,
+                                  String input, int max) {
+        List<WordEntry> words = wordsByInitials.get(input);
+        if (words == null) return;
+        int added = 0;
+        for (WordEntry w : words) {
+            if (w.freq < MIN_INITIALS_WORD_FREQ) break;
+            if (addCandidate(out, seen, w.word, input.length(), false, w.tone)) added++;
+            if (added >= max) break;
+        }
+    }
+
+    /**
+     * Exact full-pinyin lookup in the large extra word list. These entries are
+     * not part of initials, fuzzy or sentence indexes, so they expand coverage
+     * without changing the ranking of the core dictionary.
+     */
+    private void addExtraCandidates(List<Candidate> out, Set<String> seen, String input) {
+        ExtraWords extra = extraWords;
+        if (extra == null || input == null || input.isEmpty()) return;
+        int index = extra.findFirst(input);
+        if (index < 0) return;
+        int added = 0;
+        for (int i = index; i < extra.count; i++) {
+            if (extra.comparePinyin(i, input) != 0) break;
+            String word = extra.wordAt(i);
+            if (!word.isEmpty() && addCandidate(out, seen, word, input.length(), false, "")) {
+                added++;
+            }
+            if (added >= 12) break;
+        }
+    }
+
+    /** True when the whole string is a sequence of complete pinyin syllables. */
+    private boolean parseAllPinyin(String s) {
+        int n = s.length();
+        boolean[] dp = new boolean[n + 1];
+        dp[0] = true;
+        for (int i = 0; i < n; i++) {
+            if (!dp[i]) continue;
+            for (int len = 1; len <= MAX_SYLLABLE_LETTERS && i + len <= n; len++) {
+                if (hasSyllable(s.substring(i, i + len))) dp[i + len] = true;
+            }
+        }
+        return dp[n];
+    }
+
+    private void addSentenceRepairs(List<Candidate> out, Set<String> seen, String s) {
+        List<SentenceRepair> repairs = sentenceRepairs(s);
+        int added = 0;
+        for (SentenceRepair r : repairs) {
+            String marker = r.swap ? "⇄ " : "→ ";
+            for (BeamState st : bestSentenceStates(r.corrected, true)) {
+                if (st.text.isEmpty()) continue;
+                if (addCandidate(out, seen, st.text, s.length(), true,
+                        marker + st.reading)) added++;
+                if (added >= SENTENCE_BEAM) break;
+            }
+            if (added >= SENTENCE_BEAM) break;
+        }
+    }
+
+    /** Cached repair proposals for a pinyin string; empty for valid pinyin. */
+    private List<SentenceRepair> sentenceRepairs(String s) {
+        if (!ready || s == null || s.length() < 4 || s.length() > 48
+                || !isAsciiLetters(s)) {
+            return Collections.emptyList();
+        }
+        // A trailing partial syllable is ordinary typing, not a typo.
+        if (isPinyinLike(s)) return Collections.emptyList();
+        if (s.equals(lastRepairInput) && lastRepairResult != null) return lastRepairResult;
+        List<SentenceRepair> result = computeSentenceRepairs(s);
+        lastRepairInput = s;
+        lastRepairResult = result;
+        return result;
+    }
+
+    /**
+     * Repair one mis-typed letter in an otherwise readable pinyin string.
+     * The unparseable window is found from both ends first, so only a handful
+     * of single-edit variants are parsed. Neighbour-key substitutions rank
+     * above arbitrary letters, which matches a finger hitting an adjacent key.
+     */
+    private List<SentenceRepair> computeSentenceRepairs(String s) {
+        int n = s.length();
+        if (parseAllPinyin(s)) return Collections.emptyList();
+        boolean[] fwd = new boolean[n + 1];
+        fwd[0] = true;
+        for (int i = 0; i < n; i++) {
+            if (!fwd[i]) continue;
+            for (int len = 1; len <= MAX_SYLLABLE_LETTERS && i + len <= n; len++) {
+                if (hasSyllable(s.substring(i, i + len))) fwd[i + len] = true;
+            }
+        }
+        int prefixEnd = n;
+        while (prefixEnd > 0 && !fwd[prefixEnd]) prefixEnd--;
+        if (prefixEnd < 3) return Collections.emptyList();
+        boolean[] bwd = new boolean[n + 1];
+        bwd[n] = true;
+        for (int i = n - 1; i >= 0; i--) {
+            for (int len = 1; len <= MAX_SYLLABLE_LETTERS && i + len <= n; len++) {
+                if (bwd[i + len] && hasSyllable(s.substring(i, i + len))) {
+                    bwd[i] = true;
+                    break;
+                }
+            }
+        }
+        int suffixStart = n;
+        for (int i = 0; i < n; i++) {
+            if (bwd[i]) {
+                suffixStart = i;
+                break;
+            }
+        }
+        if (suffixStart <= prefixEnd) return Collections.emptyList();
+        if (suffixStart - prefixEnd > 6) return Collections.emptyList();
+        int lo = Math.max(0, prefixEnd - 1);
+        int hi = Math.min(n, suffixStart);
+        Map<String, SentenceRepair> best = new LinkedHashMap<>();
+        int evaluated = 0;
+        // Wrong key: neighbour first, then any other letter.
+        for (int pos = lo; pos < hi && evaluated < 240; pos++) {
+            char orig = s.charAt(pos);
+            for (char c = 'a'; c <= 'z' && evaluated < 240; c++) {
+                if (c == orig) continue;
+                String v = s.substring(0, pos) + c + s.substring(pos + 1);
+                if (!parseAllPinyin(v)) continue;
+                evaluated++;
+                int dist = keyDistance(orig, c);
+                int priority = dist == 1 ? 1 : dist == 2 ? 2 : 4;
+                addRepair(best, v, pos, pos + 1, false, priority);
+            }
+        }
+        // Extra key: delete one letter.
+        for (int pos = lo; pos < hi && evaluated < 300; pos++) {
+            String v = s.substring(0, pos) + s.substring(pos + 1);
+            if (!parseAllPinyin(v)) continue;
+            evaluated++;
+            addRepair(best, v, pos, pos + 1, false, 4);
+        }
+        // Two adjacent letters swapped.
+        for (int pos = lo; pos + 1 < hi && evaluated < 320; pos++) {
+            if (s.charAt(pos) == s.charAt(pos + 1)) continue;
+            String v = s.substring(0, pos) + s.charAt(pos + 1) + s.charAt(pos)
+                    + s.substring(pos + 2);
+            if (!parseAllPinyin(v)) continue;
+            evaluated++;
+            addRepair(best, v, pos, pos + 2, true, 0);
+        }
+        // Missing key: insert a key next to the typed ones.
+        for (int pos = Math.min(prefixEnd, hi);
+             pos <= Math.min(suffixStart, n) && evaluated < 360; pos++) {
+            java.util.LinkedHashSet<Character> letters = new java.util.LinkedHashSet<>();
+            if (pos > 0) collectNearKeys(s.charAt(pos - 1), letters);
+            if (pos < n) collectNearKeys(s.charAt(pos), letters);
+            for (char c : letters) {
+                String v = s.substring(0, pos) + c + s.substring(pos);
+                if (!parseAllPinyin(v)) continue;
+                evaluated++;
+                int ms = Math.max(0, pos - 1);
+                int me = Math.max(ms + 1, Math.min(n, pos + 1));
+                addRepair(best, v, ms, me, false, 3);
+            }
+        }
+        if (best.isEmpty()) return Collections.emptyList();
+        List<SentenceRepair> out = new ArrayList<>();
+        for (SentenceRepair r : best.values()) {
+            if (r.score >= MIN_REPAIR_SCORE) out.add(r);
+        }
+        Collections.sort(out, new Comparator<SentenceRepair>() {
+            @Override
+            public int compare(SentenceRepair a, SentenceRepair b) {
+                int p = Integer.compare(a.priority, b.priority);
+                if (p != 0) return p;
+                int sc = Double.compare(b.score, a.score);
+                if (sc != 0) return sc;
+                return Integer.compare(a.markStart, b.markStart);
+            }
+        });
+        if (out.size() > 3) out = new ArrayList<>(out.subList(0, 3));
+        return out;
+    }
+
+    private void addRepair(Map<String, SentenceRepair> best, String corrected,
+                           int markStart, int markEnd, boolean swap, int priority) {
+        BeamState top = bestSentenceOne(corrected);
+        if (top == null || top.text.isEmpty()) return;
+        SentenceRepair cur = best.get(corrected);
+        if (cur == null || priority < cur.priority
+                || (priority == cur.priority && top.score > cur.score)) {
+            best.put(corrected, new SentenceRepair(corrected, top.text, top.reading,
+                    markStart, markEnd, swap, priority, top.score));
+        }
+    }
+
+    private static void collectNearKeys(char c, Set<Character> out) {
+        if (c < 'a' || c > 'z') return;
+        for (char k = 'a'; k <= 'z'; k++) {
+            int dist = keyDistance(c, k);
+            if (dist == 1 || dist == 2) out.add(k);
         }
     }
 
@@ -1092,7 +1760,12 @@ public final class PinyinEngine {
     }
 
     private static void prune(List<BeamState> states) {
+        prune(states, BEAM);
+    }
+
+    private static void prune(List<BeamState> states, int beam) {
         if (states.size() <= 1) return;
+        if (beam <= 0) beam = 1;
         Collections.sort(states, new Comparator<BeamState>() {
             @Override
             public int compare(BeamState a, BeamState b) {
@@ -1103,7 +1776,7 @@ public final class PinyinEngine {
         for (BeamState st : states) {
             BeamState old = unique.get(st.text);
             if (old == null || st.score > old.score) unique.put(st.text, st);
-            if (unique.size() >= BEAM) break;
+            if (unique.size() >= beam) break;
         }
         states.clear();
         states.addAll(unique.values());
@@ -1143,6 +1816,7 @@ public final class PinyinEngine {
 
     private void addFuzzyT9(List<Candidate> out, Set<String> seen,
                             String digits, int consume) {
+        ensureFuzzyT9Index();
         Set<String> variants = new java.util.LinkedHashSet<>();
         collectT9Variants(digits, 0, new StringBuilder(), variants);
         int added = 0;

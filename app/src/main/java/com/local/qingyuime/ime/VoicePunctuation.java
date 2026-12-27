@@ -52,6 +52,8 @@ public final class VoicePunctuation implements AutoCloseable {
         final boolean punctuationOnly;
         final boolean spaceBefore;
         int label;
+        float questionScore;
+        float exclamationScore;
 
         Unit(String surface, int[] tokens, int start, int end,
              boolean asciiWord, boolean punctuationOnly, boolean spaceBefore) {
@@ -178,6 +180,8 @@ public final class VoicePunctuation implements AutoCloseable {
             int tokenAt = 0;
             for (Unit unit : units) {
                 int lastToken = tokenAt + unit.tokens.length - 1;
+                unit.questionScore = 0f;
+                unit.exclamationScore = 0f;
                 if (lastToken < 0 || lastToken >= logits[0].length) {
                     unit.label = 0;
                 } else {
@@ -185,10 +189,31 @@ public final class VoicePunctuation implements AutoCloseable {
                     int best = 0;
                     float bestValue = Float.NEGATIVE_INFINITY;
                     if (row != null) {
-                        for (int v = 0; v < row.length && v < LABELS.length; v++) {
+                        int classes = Math.min(row.length, LABELS.length);
+                        for (int v = 0; v < classes; v++) {
                             if (row[v] > bestValue) {
                                 bestValue = row[v];
                                 best = v;
+                            }
+                        }
+                        if (classes > 0) {
+                            float max = Float.NEGATIVE_INFINITY;
+                            for (int v = 0; v < classes; v++) {
+                                if (row[v] > max) max = row[v];
+                            }
+                            double sum = 0;
+                            for (int v = 0; v < classes; v++) {
+                                sum += Math.exp(row[v] - max);
+                            }
+                            if (sum > 0) {
+                                if (classes > 3) {
+                                    unit.questionScore =
+                                            (float) (Math.exp(row[3] - max) / sum);
+                                }
+                                if (classes > 4) {
+                                    unit.exclamationScore =
+                                            (float) (Math.exp(row[4] - max) / sum);
+                                }
                             }
                         }
                     }
@@ -196,6 +221,7 @@ public final class VoicePunctuation implements AutoCloseable {
                 }
                 tokenAt += unit.tokens.length;
             }
+            adjustFinalPunctuation(units);
             return true;
         } catch (Throwable ignored) {
             return false;
@@ -210,6 +236,61 @@ public final class VoicePunctuation implements AutoCloseable {
                 try { lengthTensor.close(); } catch (Exception ignored) {}
             }
         }
+    }
+
+    /**
+     * FireRedPunc tends to prefer a period when a question word is present
+     * mid-sentence (它把问号概率给到 0.3–0.5，但句号略高). Use that confidence
+     * plus the conservative lexical rules only for the final clause, so
+     * ordinary declarative question-word uses (我什么都吃) stay periods.
+     */
+    private static void adjustFinalPunctuation(List<Unit> units) {
+        int finalIndex = -1;
+        for (int i = units.size() - 1; i >= 0; i--) {
+            Unit u = units.get(i);
+            if (!u.punctuationOnly) {
+                finalIndex = i;
+                break;
+            }
+        }
+        if (finalIndex < 0) return;
+        Unit unit = units.get(finalIndex);
+        if (unit.label != 2 && unit.label != 0) return;
+        String clause = finalClause(units, finalIndex);
+        if (clause.isEmpty() || !PunctuationRefiner.containsCjk(clause)) return;
+        boolean question = unit.questionScore >= 0.18f
+                || (unit.questionScore >= 0.08f
+                && PunctuationRefiner.looksLikeQuestion(clause));
+        if (question) unit.label = 3;
+    }
+
+    private static String finalClause(List<Unit> units, int finalIndex) {
+        int start = 0;
+        for (int i = finalIndex - 1; i >= 0; i--) {
+            Unit u = units.get(i);
+            boolean separator = false;
+            if (u.punctuationOnly && u.surface != null && !u.surface.isEmpty()) {
+                char c = u.surface.charAt(0);
+                separator = c == '，' || c == ',' || c == '；' || c == ';'
+                        || c == '：' || c == ':' || c == '。' || c == '？'
+                        || c == '！' || c == '…' || c == '.' || c == '?'
+                        || c == '!';
+            }
+            if (separator || (u.label > 0 && !u.punctuationOnly)) {
+                start = i + 1;
+                break;
+            }
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = start; i <= finalIndex; i++) {
+            Unit u = units.get(i);
+            if (i > start && u.spaceBefore && out.length() > 0
+                    && out.charAt(out.length() - 1) != ' ') {
+                out.append(' ');
+            }
+            out.append(u.surface);
+        }
+        return out.toString().trim();
     }
 
     private String render(List<Unit> units) {

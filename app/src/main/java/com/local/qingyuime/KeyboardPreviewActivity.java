@@ -37,8 +37,7 @@ public final class KeyboardPreviewActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         final boolean dark = Prefs.isDark(this);
-        setTheme(dark ? android.R.style.Theme_DeviceDefault_NoActionBar
-                : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        setTheme(dark ? R.style.MohaiThemeDark : R.style.MohaiThemeLight);
         p = UiPalette.of(dark);
         super.onCreate(savedInstanceState);
         Window window = getWindow();

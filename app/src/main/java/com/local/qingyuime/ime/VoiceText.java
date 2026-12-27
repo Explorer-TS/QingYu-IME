@@ -43,6 +43,29 @@ public final class VoiceText {
         return text + (englishMode ? ", " : "，");
     }
 
+    /**
+     * Sentence-ending fallback for a voice result. Chinese text is passed
+     * through the punctuation refiner so a complete utterance gets 。/？/！/……
+     * instead of always a comma. Non-Chinese results keep the old comma
+     * fallback so English spacing/behavior does not change unexpectedly.
+     */
+    public static String addSentenceEndingIfNeeded(String text, boolean englishMode) {
+        if (!hasSpokenContent(text)) return "";
+        if (PunctuationRefiner.containsCjk(text)) {
+            return PunctuationRefiner.refine(text);
+        }
+        if (endsWithPunctuation(text)) return text;
+        return text + (englishMode ? ", " : "，");
+    }
+
+    public static boolean endsWithEllipsis(String text) {
+        if (text == null) return false;
+        int end = text.length();
+        while (end > 0 && Character.isWhitespace(text.charAt(end - 1))) end--;
+        if (end >= 1 && text.charAt(end - 1) == '…') return true;
+        return end >= 3 && text.startsWith("...", end - 3);
+    }
+
     /** Collapse accidental adjacent identical punctuation (e.g. ，， / 。。). */
     public static String collapseRepeatedPunctuation(String text) {
         if (text == null || text.length() < 2) return text;

@@ -7,6 +7,8 @@ dist/
 # Local-only reference material and temporary test/download data
 ref/
 tmp/
+tools/zh_cn_full.txt
+tools/wuhgit_dump.txt
 
 # Signing secrets
 *.jks

@@ -28,7 +28,7 @@ public final class Prefs {
     };
     private static final UtilityAction[] DEFAULT_UTILITY_SLOTS = {
             UtilityAction.SWITCH_IME, UtilityAction.TRANSLATE,
-            UtilityAction.SETTINGS, UtilityAction.COPY
+            UtilityAction.SETTINGS, UtilityAction.CLIPBOARD
     };
     public static final String[] KEY_TOP_UTILITY_SLOTS = {
             "top_utility_slot_1", "top_utility_slot_2", "top_utility_slot_3",
@@ -43,6 +43,8 @@ public final class Prefs {
     public static final String KEY_CUSTOM_WORDS = "custom_words";
     public static final String KEY_INPUT_MODE_ORDER = "input_mode_order";
     private static final String KEY_INPUT_MODE_WUBI_MIGRATED = "input_mode_wubi_migrated";
+    private static final String KEY_INPUT_MODE_SHAPE_MIGRATED = "input_mode_shape_migrated";
+    private static final String KEY_INPUT_MODE_MORSE_MIGRATED = "input_mode_morse_migrated";
     public static final String KEY_VOICE_TIER = "voice_model_tier";
     public static final String KEY_HANDWRITING_MODEL = "handwriting_model";
     public static final String HANDWRITING_OCHWPRO = "ochwpro";
@@ -59,6 +61,8 @@ public final class Prefs {
     public static final String DEFAULT_MODEL_PACK_BASE_URL =
             "https://github.com/Explorer-TS/QingYu-IME/releases/download/v4.0.0/";
     private static final String KEY_VOICE_PACK_PROMPT_SHOWN = "voice_pack_prompt_shown";
+    private static final String KEY_ONBOARDING_SHOWN = "onboarding_shown";
+    private static final String KEY_CLIPBOARD_PASTE_HINT = "clipboard_paste_hint";
 
     public static final String[] VOICE_LANGUAGES = {
             "跟随键盘", "中文", "English", "自动（中/英）",
@@ -75,10 +79,11 @@ public final class Prefs {
     /** Chinese input modes available to the mode-switch key. */
     public static final ChineseLayout[] INPUT_MODES = {
             ChineseLayout.QWERTY, ChineseLayout.T9, ChineseLayout.FOURTEEN,
-            ChineseLayout.WUBI, ChineseLayout.HANDWRITING
+            ChineseLayout.WUBI, ChineseLayout.CANGJIE, ChineseLayout.STROKE,
+            ChineseLayout.MORSE, ChineseLayout.HANDWRITING
     };
     public static final String[] INPUT_MODE_LABELS = {
-            "中文拼音", "9键", "14键", "五笔", "手写"
+            "中文拼音", "9键", "14键", "五笔", "仓颉", "笔画", "摩斯", "手写"
     };
     private static final ChineseLayout[] DEFAULT_INPUT_MODE_ORDER = INPUT_MODES;
 
@@ -136,6 +141,27 @@ public final class Prefs {
             }
             sp.edit().putBoolean(KEY_INPUT_MODE_WUBI_MIGRATED, true).apply();
         }
+        if (!sp.getBoolean(KEY_INPUT_MODE_SHAPE_MIGRATED, false)) {
+            // Upgrades from 4.2 and earlier gain the two shape-based modes
+            // once; users can still disable or reorder them in Settings.
+            for (ChineseLayout mode : new ChineseLayout[]{
+                    ChineseLayout.CANGJIE, ChineseLayout.STROKE}) {
+                if (!out.contains(mode)) {
+                    int hand = out.indexOf(ChineseLayout.HANDWRITING);
+                    if (hand >= 0) out.add(hand, mode);
+                    else out.add(mode);
+                }
+            }
+            sp.edit().putBoolean(KEY_INPUT_MODE_SHAPE_MIGRATED, true).apply();
+        }
+        if (!sp.getBoolean(KEY_INPUT_MODE_MORSE_MIGRATED, false)) {
+            if (!out.contains(ChineseLayout.MORSE)) {
+                int hand = out.indexOf(ChineseLayout.HANDWRITING);
+                if (hand >= 0) out.add(hand, ChineseLayout.MORSE);
+                else out.add(ChineseLayout.MORSE);
+            }
+            sp.edit().putBoolean(KEY_INPUT_MODE_MORSE_MIGRATED, true).apply();
+        }
         return out;
     }
 
@@ -180,6 +206,13 @@ public final class Prefs {
         if ("9".equals(value) || "九键".equals(value)) return ChineseLayout.T9;
         if ("14".equals(value)) return ChineseLayout.FOURTEEN;
         if ("5笔".equals(value) || "wubi".equalsIgnoreCase(value)) return ChineseLayout.WUBI;
+        if ("cangjie".equalsIgnoreCase(value)) return ChineseLayout.CANGJIE;
+        if ("stroke".equalsIgnoreCase(value) || "bihua".equalsIgnoreCase(value)) {
+            return ChineseLayout.STROKE;
+        }
+        if ("morse".equalsIgnoreCase(value) || "摩斯电码".equals(value)) {
+            return ChineseLayout.MORSE;
+        }
         return null;
     }
 
@@ -422,6 +455,23 @@ public final class Prefs {
         shared(context).edit().putBoolean(KEY_VOICE_PACK_PROMPT_SHOWN, shown).apply();
     }
 
+    public static boolean isOnboardingShown(Context context) {
+        return shared(context).getBoolean(KEY_ONBOARDING_SHOWN, false);
+    }
+
+    public static void setOnboardingShown(Context context, boolean shown) {
+        shared(context).edit().putBoolean(KEY_ONBOARDING_SHOWN, shown).apply();
+    }
+
+    /** Whether a copy should offer the one-shot paste suggestion in the top strip. */
+    public static boolean isClipboardPasteHintEnabled(Context context) {
+        return shared(context).getBoolean(KEY_CLIPBOARD_PASTE_HINT, true);
+    }
+
+    public static void setClipboardPasteHintEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_CLIPBOARD_PASTE_HINT, enabled).apply();
+    }
+
     public static void setImeLmEnabled(Context context, boolean enabled) {
         shared(context).edit().putBoolean(KEY_IME_LM_ENABLED, enabled).apply();
     }
@@ -464,7 +514,7 @@ public final class Prefs {
     }
 
     public static UtilityAction getRightUtilityAction(Context context) {
-        return getUtilityAction(context, KEY_UTILITY_RIGHT, UtilityAction.COPY);
+        return getUtilityAction(context, KEY_UTILITY_RIGHT, UtilityAction.CLIPBOARD);
     }
 
     public static void setUtilityAction(Context context, String key, UtilityAction action) {

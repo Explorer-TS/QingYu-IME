@@ -1,11 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+    <style name="MohaiThemeLight" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#1F7AFF</item>
+        <item name="android:colorAccent">#475A66</item>
+        <item name="android:colorPrimary">#475A66</item>
+        <item name="android:colorPrimaryDark">#F2F2F2</item>
+        <item name="android:colorControlNormal">#5A5F62</item>
+        <item name="android:colorControlActivated">#475A66</item>
+        <item name="android:colorControlHighlight">#33C9D0D8</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#F2F4F7</item>
-        <item name="android:navigationBarColor">#F2F4F7</item>
-        <item name="android:windowBackground">#F2F4F7</item>
+        <item name="android:statusBarColor">#F2F2F2</item>
+        <item name="android:navigationBarColor">#F2F2F2</item>
+        <item name="android:windowBackground">#F2F2F2</item>
     </style>
+
+    <style name="MohaiThemeDark" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#A8B7C2</item>
+        <item name="android:colorPrimary">#1D1D1D</item>
+        <item name="android:colorPrimaryDark">#141414</item>
+        <item name="android:colorControlNormal">#B8B8B8</item>
+        <item name="android:colorControlActivated">#A8B7C2</item>
+        <item name="android:colorControlHighlight">#33394650</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#141414</item>
+        <item name="android:navigationBarColor">#141414</item>
+        <item name="android:windowBackground">#141414</item>
+    </style>
+
+    <style name="AppTheme" parent="@style/MohaiThemeLight" />
 </resources>

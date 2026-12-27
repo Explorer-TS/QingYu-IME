@@ -7,6 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
@@ -30,11 +31,15 @@ public final class DeveloperActivity extends Activity {
     private TextView voiceDiagValue;
     private TextView packBaseValue;
 
+    private GradientDrawable inkWashBackground() {
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{palette.windowBg, palette.utilityBarBg});
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         boolean dark = Prefs.isDark(this);
-        setTheme(dark ? android.R.style.Theme_DeviceDefault_NoActionBar
-                : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        setTheme(dark ? R.style.MohaiThemeDark : R.style.MohaiThemeLight);
         palette = UiPalette.of(dark);
         super.onCreate(savedInstanceState);
         getWindow().setBackgroundDrawable(new ColorDrawable(palette.windowBg));
@@ -44,7 +49,7 @@ public final class DeveloperActivity extends Activity {
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(palette.windowBg);
+        scroll.setBackground(inkWashBackground());
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(18), dp(22), dp(18), dp(24));
@@ -56,7 +61,7 @@ public final class DeveloperActivity extends Activity {
         title.setText("开发者模式");
         title.setTextSize(26f);
         title.setTextColor(palette.text);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(Typeface.create("serif", Typeface.BOLD));
         root.addView(title);
 
         TextView subtitle = new TextView(this);
@@ -288,7 +293,7 @@ public final class DeveloperActivity extends Activity {
         ClipboardManager clipboard =
                 (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
-            clipboard.setPrimaryClip(ClipData.newPlainText("轻语语音诊断", records));
+            clipboard.setPrimaryClip(ClipData.newPlainText("墨海语音诊断", records));
         }
         toast("语音诊断已复制");
     }

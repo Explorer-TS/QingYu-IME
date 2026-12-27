@@ -81,6 +81,7 @@ public final class SettingsActivity extends Activity {
     private TextView customWordValue;
     private TextView modelsValue;
     private TextView modeOrderValue;
+    private TextView clipboardHintValue;
     private View heightPreviewPanel;
     private ImeView heightPreviewInline;
     private TextView heightPreviewLabel;
@@ -93,8 +94,7 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         final boolean dark = Prefs.isDark(this);
-        setTheme(dark ? android.R.style.Theme_DeviceDefault_NoActionBar
-                : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        setTheme(dark ? R.style.MohaiThemeDark : R.style.MohaiThemeLight);
         p = UiPalette.of(dark);
         super.onCreate(savedInstanceState);
         applySystemBars();
@@ -139,7 +139,7 @@ public final class SettingsActivity extends Activity {
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(p.windowBg);
+        scroll.setBackground(inkWashBackground());
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(18), dp(22), dp(18), dp(24));
@@ -151,12 +151,26 @@ public final class SettingsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(frame);
 
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("轻语输入法");
-        title.setTextSize(28f);
+        title.setText("墨海输入法");
+        title.setTextSize(30f);
         title.setTextColor(p.text);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        root.addView(title);
+        title.setTypeface(Typeface.create("serif", Typeface.BOLD));
+        titleRow.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView seal = new TextView(this);
+        seal.setText("墨");
+        seal.setTextSize(18f);
+        seal.setTextColor(p.primaryButtonText);
+        seal.setTypeface(Typeface.create("serif", Typeface.BOLD));
+        seal.setGravity(Gravity.CENTER);
+        seal.setIncludeFontPadding(false);
+        seal.setBackground(rounded(p.seal, p.seal, 8f));
+        titleRow.addView(seal, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        root.addView(titleRow);
 
         TextView subtitle = new TextView(this);
         subtitle.setText("中文输入法");
@@ -189,7 +203,7 @@ public final class SettingsActivity extends Activity {
         root.addView(statusCard, cardParams());
 
         // ---- setup buttons ----
-        Button enable = makeButton("① 启用轻语输入法", true);
+        Button enable = makeButton("① 启用墨海输入法", true);
         enable.setOnClickListener(v -> {
             try {
                 startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
@@ -206,7 +220,7 @@ public final class SettingsActivity extends Activity {
         });
         root.addView(pick, buttonParams());
         TextView stepNote = new TextView(this);
-        stepNote.setText("在系统列表中勾选「轻语输入法」，然后选择它。完成后回到本页即可看到状态更新。");
+        stepNote.setText("在系统列表中勾选「墨海输入法」，然后选择它。完成后回到本页即可看到状态更新。");
         stepNote.setTextSize(12f);
         stepNote.setTextColor(p.subText);
         stepNote.setPadding(dp(4), 0, dp(4), dp(14));
@@ -346,11 +360,24 @@ public final class SettingsActivity extends Activity {
         resetTopLp.bottomMargin = dp(8);
         settingsCard.addView(resetTopSlots, resetTopLp);
         TextView topNote = new TextView(this);
-        topNote.setText("默认从左到右：表情、复制、粘贴、悬浮键盘、撤回、收起键盘。每个位置都可以设为「无」；输入拼音时顶部栏隐藏，候选条只显示候选读音和候选字，不再单独显示输入拼音行；首个候选读音及同音候选读音加粗；五笔编码行保留；字符联想时最右侧有“返回”可回到功能键。粘贴建议出现时优先显示粘贴。");
+        topNote.setText("默认从左到右：表情、复制、粘贴、悬浮键盘、撤回、收起键盘。每个位置都可以设为「无」；输入拼音时顶部栏隐藏，候选条只显示候选读音和候选字，不再单独显示输入拼音行；首个候选读音及同音候选读音加粗；五笔、仓颉、笔画编码行保留；摩斯模式用多行预测面板替代候选条和顶部功能栏，中文与英文面板同为 36dp；语音输入时顶部功能栏始终保留；字符联想时最右侧有“返回”可回到功能键。粘贴建议出现时优先显示粘贴。");
         topNote.setTextSize(11.5f);
         topNote.setTextColor(p.subText);
         topNote.setLineSpacing(dp(1), 1.12f);
         settingsCard.addView(topNote);
+
+        addSubheading(settingsCard, "复制粘贴提示");
+        clipboardHintValue = valueView();
+        addSettingRow(settingsCard, "复制后显示粘贴提示", clipboardHintValue,
+                this::toggleClipboardPasteHint);
+        TextView clipboardHintNote = new TextView(this);
+        clipboardHintNote.setText("开启后，在输入法内复制，或从外部复制后再打开输入法，会在上方文本框显示一次可点击的粘贴内容；右侧有返回按钮可关闭。关闭后不再自动显示，仍可用顶部粘贴键或剪贴板面板手动粘贴。");
+        clipboardHintNote.setTextSize(11.5f);
+        clipboardHintNote.setTextColor(p.subText);
+        clipboardHintNote.setLineSpacing(dp(1), 1.12f);
+        clipboardHintNote.setPadding(dp(4), 0, dp(4), dp(8));
+        settingsCard.addView(clipboardHintNote);
+        addDivider(settingsCard);
 
         addHeading(settingsCard, "下方功能键");
         String[] slotTitles = {
@@ -385,7 +412,7 @@ public final class SettingsActivity extends Activity {
         settingsCard.addView(modeOrderNote);
 
         TextView keyNote = new TextView(this);
-        keyNote.setText("上下两排功能键都能单独选功能，也可以设为「无」；下方四个位置仍可任意分配。上方默认：表情、复制、粘贴、悬浮键盘、撤回、收起键盘；下方默认：切换输入模式、翻译、设置、复制。");
+        keyNote.setText("上下两排功能键都能单独选功能，也可以设为「无」；下方四个位置仍可任意分配。上方默认：表情、复制、粘贴、悬浮键盘、撤回、收起键盘；下方默认：切换输入模式、翻译、设置、剪贴板（最右）。");
         keyNote.setTextSize(11.5f);
         keyNote.setTextColor(p.subText);
         keyNote.setLineSpacing(dp(1), 1.12f);
@@ -447,6 +474,9 @@ public final class SettingsActivity extends Activity {
                 + "  pyspellchecker  https://github.com/barrust/pyspellchecker\n"
                 + "  ECDICT  https://github.com/skywind3000/ECDICT\n"
                 + "  high-frequency-vocabulary  https://github.com/arstgit/high-frequency-vocabulary\n"
+                + "• 输入法码表\n"
+                + "  Jackchows/Cangjie5  https://github.com/Jackchows/Cangjie5\n"
+                + "  汉字笔顺数据  https://github.com/takushun-wu/han-ideographs-stroke-order\n"
                 + "• 运行时\n"
                 + "  Kotlin  https://github.com/JetBrains/kotlin\n\n"
                 + "完整许可证与第三方声明见应用 assets/licenses/ 及项目 README。");
@@ -458,9 +488,24 @@ public final class SettingsActivity extends Activity {
         thanks.addView(thanksText);
         root.addView(thanks, cardParams());
 
+        // Keep the old name visible at the very bottom so an upgrade is not
+        // mistaken for a repackaged or unofficial app.
+        LinearLayout renameCard = card();
+        addHeading(renameCard, "关于改名");
+        TextView renameText = new TextView(this);
+        renameText.setText("「墨海输入法」由「轻语输入法」（QingYu IME）官方更名而来，是同一个应用，"
+                + "不是盗版、重打包或第三方改版。\n"
+                + "包名 com.local.qingyuime 与签名保持不变，原有设置、自定义词、学习记录和模型下载"
+                + "都继续有效，旧版用户可直接升级。");
+        renameText.setTextSize(12.5f);
+        renameText.setTextColor(p.subText);
+        renameText.setLineSpacing(dp(2), 1.15f);
+        renameCard.addView(renameText);
+        root.addView(renameCard, cardParams());
+
         TextView footer = new TextView(this);
         String version = appVersionName();
-        footer.setText("轻语输入法\n离线打字、中文纠错、可调四功能键和手写识别都在一个安装包内；语音与标点大模型按需下载"
+        footer.setText("墨海输入法（原名：轻语输入法）\n离线打字、中文纠错、可调四功能键和手写识别都在一个安装包内；语音与标点大模型按需下载"
                 + (version.isEmpty() ? "" : "\n版本 " + version));
         footer.setTextSize(11.5f);
         footer.setTextColor(p.hintText);
@@ -481,7 +526,7 @@ public final class SettingsActivity extends Activity {
         testTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         testCard.addView(testTitle);
         TextView testNote = new TextView(this);
-        testNote.setText("竖屏、横屏通用：旋转手机后继续使用这个输入框；键盘高度仍可按竖屏/横屏分别保存。点「开始测试」或直接点输入框，支持英文、中文 26 键全拼、九键、五笔、手写、标点、数字、删除、复制粘贴与输入模式切换。");
+        testNote.setText("竖屏、横屏通用：旋转手机后继续使用这个输入框；键盘高度仍可按竖屏/横屏分别保存。点「开始测试」或直接点输入框，支持英文、中文 26 键全拼、九键、14 键、五笔、仓颉、笔画、摩斯、手写、标点、数字、删除、复制粘贴与输入模式切换。");
         testNote.setTextSize(12f);
         testNote.setTextColor(p.subText);
         testNote.setPadding(0, dp(4), 0, dp(10));
@@ -517,7 +562,7 @@ public final class SettingsActivity extends Activity {
             InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
             if (!isOurImeCurrent()) {
-                toast("当前输入法还不是轻语输入法，请先完成上面两步");
+                toast("当前输入法还不是墨海输入法，请先完成上面两步");
             }
         });
         Button clear = makeButton("清空", false);
@@ -659,7 +704,7 @@ public final class SettingsActivity extends Activity {
         edit.setMaxLines(10);
         edit.setTextColor(p.text);
         edit.setHintTextColor(p.subText);
-        edit.setHint("每行一个中文词或短语，例如 轻语输入法");
+        edit.setHint("每行一个中文词或短语，例如 墨海输入法");
         edit.setText(TextUtils.join("\n", Prefs.getCustomWords(this)));
         new AlertDialog.Builder(this)
                 .setTitle("自定义词汇")
@@ -714,6 +759,17 @@ public final class SettingsActivity extends Activity {
             }
             modeOrderValue.setText(order.toString());
         }
+        if (clipboardHintValue != null) {
+            clipboardHintValue.setText(Prefs.isClipboardPasteHintEnabled(this) ? "开启" : "关闭");
+        }
+    }
+
+    private void toggleClipboardPasteHint() {
+        boolean enabled = !Prefs.isClipboardPasteHintEnabled(this);
+        Prefs.setClipboardPasteHintEnabled(this, enabled);
+        refreshSettingValues();
+        Toast.makeText(this, enabled ? "已开启复制后粘贴提示" : "已关闭复制后粘贴提示",
+                Toast.LENGTH_SHORT).show();
     }
 
     private void buildInlineHeightPreview(FrameLayout host) {
@@ -848,23 +904,21 @@ public final class SettingsActivity extends Activity {
         modelsValue.setText(installed ? "下载 / 删除" : "语音包未下载");
     }
 
-    private void maybePromptVoicePack() {
-        if (Prefs.isVoicePackPromptShown(this)) return;
-        OfflineModel base = ModelCatalog.voiceBase();
-        if (base == null || ModelStore.isInstalled(this, base)) {
-            Prefs.setVoicePackPromptShown(this, true);
+    private void maybeShowOnboarding() {
+        if (Prefs.isOnboardingShown(this)) return;
+        if (Prefs.isVoicePackPromptShown(this)) {
+            // Existing installs already saw the old voice-pack prompt; do not
+            // surprise them with the full first-run guide after an update.
+            Prefs.setOnboardingShown(this, true);
             return;
         }
+        Prefs.setOnboardingShown(this, true);
         Prefs.setVoicePackPromptShown(this, true);
-        new AlertDialog.Builder(this)
-                .setTitle("下载语音基础包")
-                .setMessage("不下载也可以一直离线打字。默认 X-ASR 语音和语音标点需要额外下载约 259MB 的语音基础包；之后也可以在「语音与翻译模型」里随时下载或删除。")
-                .setPositiveButton("去下载", (dialog, which) -> {
-                    ModelDownloadManager.get(this).download(base);
-                    openModelManager();
-                })
-                .setNegativeButton("稍后再说", null)
-                .show();
+        try {
+            startActivity(new Intent(this, OnboardingActivity.class));
+        } catch (Throwable ignored) {
+            // The setup page remains usable even if the guide cannot open.
+        }
     }
 
     private TextView valueView() {
@@ -1018,12 +1072,17 @@ public final class SettingsActivity extends Activity {
         return d;
     }
 
+    private GradientDrawable inkWashBackground() {
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{p.windowBg, p.utilityBarBg});
+    }
+
     private void addSubheading(LinearLayout parent, String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextSize(14.5f);
         tv.setTextColor(p.accent);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setTypeface(Typeface.create("serif", Typeface.BOLD));
         tv.setPadding(0, dp(9), 0, dp(4));
         parent.addView(tv);
     }
@@ -1046,7 +1105,7 @@ public final class SettingsActivity extends Activity {
 
         addSubheading(parent, "一、开始使用");
         addBullet(parent, "设置页最上方有「开发者模式」：默认 Handwritten + X-ASR + 4M 重排开；第一项手写模型测试可切换 Handwritten / ochwpro，第二项语音模型测试可切换 X-ASR / SenseVoice，第三项可开关 4M 候选重排（实验）。");
-        addBullet(parent, "在本页上方启用「轻语输入法」并设为当前输入法；竖屏和横屏各有一个独立打字测试，点任一「开始测试」或任意输入框即可试用。");
+        addBullet(parent, "在本页上方启用「墨海输入法」并设为当前输入法；竖屏和横屏各有一个独立打字测试，点任一「开始测试」或任意输入框即可试用。");
         addBullet(parent, "中文拼音输入时，点候选上屏，空格输入首选词；没有拼音时，空格仍然输入空格，长按空格开始语音。");
 
         addSubheading(parent, "二、中文输入");
@@ -1068,22 +1127,25 @@ public final class SettingsActivity extends Activity {
         addBullet(parent, "翻译页：语言选项与底部三个按钮之间有「语音输入（按住）」键，说出的话会直接作为原文并在已选目标语言时自动翻译；源语言选「自动」时会用内置 fastText 模型判断语言。");
         addBullet(parent, "自定义输入：设置→自定义输入可以填写自定义邮箱（邮箱地址或域名，每行一个）和自定义词汇（中文词/短语，每行一个）。自定义邮箱后缀第一次输入 @ 时优先出现，自定义词汇第一次输入对应拼音/9键/14键时优先出现，并在首次联想中优先；使用一次后按正常词频排序，自定义词的相邻字会进入正常联想。数据都只保存在本机。");
         addBullet(parent, "14键与五笔：14键按参考布局排列：QW/ER/TY/UI/OP（小字 1–5）、AS/DF/GH/JK/L（小字 6–0）、⇧/ZX/CV/BN/M/⌫，底行为 符号/中英/，/空格/。/123/换行；Shift 在 14 键模式下可切英文。五笔使用内置五笔 86 码表，输入编码后从候选选字。");
-        addBullet(parent, "剪贴板：支持复制、粘贴和本次会话历史；复制后出现一条可点击的剪贴板建议，只显示一次，密码框不显示。");
+        addBullet(parent, "仓颉与笔画：仓颉使用 26 键布局，键帽只显示仓颉字根（日、月、金、木、水、火、土、竹、戈、十、大、中、一、弓、人、心、手、口、尸、廿、山、女、田、難、卜），不再标注拉丁字母；不用的 Z 位改为「重」清空当前编码；字根字号已缩小，键帽高度与其他布局一致。输入完整仓颉编码后从候选选字。笔画改为四行：上排一/丨/丿，下排丶/乙居中，第三行单独放重输/删除，底层放符号、123、空格、中/英、换行；四行高度与其他输入法一致（46dp/行），笔画字根与新按键字体已适当放大。两种模式的候选条都保留编码行。");
+        addBullet(parent, "摩斯：顶部三行改为左右各半的点/横大键（点=短、横=长）；底行从左到右为符号、123、逗号、空格、中/英、换行、删除（最右）。逗号键长按默认选句号，长按后左右滑动可选逗号/句号/省略号/叹号/问号；原句号位并入空格键，空格轻点输入空格、长按语音。默认输出英文，点「中/英」切换到中文；英文按单词或单个字母的摩斯码前缀预测，中文按拼音字母的摩斯前缀预测汉字/词。候选面板里英文候选下方显示对应摩斯码；中文显示候选字/词及其拼音（匹配的拼音加粗）和对应摩斯码，输入点横行已取消；中文与英文面板同为 36dp，匹配普通候选条高度。");
+        addBullet(parent, "剪贴板：支持复制、粘贴和本次会话历史；在输入法内复制后，或从外部复制后再打开输入法，会在上方文本框显示一次可点击的粘贴内容（剪贴板预览），最右侧有「返回」可立即关闭，只显示一次，密码框不显示；摩斯页和手写页同样显示。设置中的「复制后显示粘贴提示」可关闭自动提示，关闭后仍可用顶部粘贴键或剪贴板面板手动粘贴。");
         addBullet(parent, "智能标点：输入左括号会自动补全并停在中间；在空括号中间按删除会一次删掉一对；已有右括号时再次输入会跳过。");
 
         addSubheading(parent, "四、语音、翻译与模型");
-        addBullet(parent, "语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。默认 X-ASR（480ms 流式，中英标点）需要先下载「语音基础包」（约 259MB）；SenseVoice 多语言中模型（中文/English/日本語/한국어）是可选下载包；中档的俄/法/德/西使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。不下载语音包时键盘仍可离线打字。");
-        addBullet(parent, "语音结果：说话时实时预览，松手后定稿；语音自动标点默认关。开启时由 FireRedPunc/ct-punc 整段补标点，并在无句末标点时补一个逗号；关闭时不做整段/末尾补标点、保留识别器自带标点。无论开关开/关，每次语音输入都会调用模型判断上一句与本句衔接处是否需要补标点；开启时还会重判上一句末尾的自动标点，不需要就删除，需要则按模型判定替换标点并衔接。提交前会去掉中文标点旁多余空格。静音或只有标点时不插入内容。");
+        addBullet(parent, "语音：长按空格开始，单击空格仍是空格；按住后可滑到「取消」「翻译」「换行」松手选择，其他位置松手直接输入识别结果。语音面板打开时，上方的功能键栏始终保留，便于随时收起、撤回或操作。默认 X-ASR（480ms 流式，中英标点）需要先下载「语音基础包」（约 259MB）；SenseVoice 多语言中模型（中文/English/日本語/한국어）是可选下载包；中档的俄/法/德/西使用按需下载的轻量 Vosk 模型，小/大模型也可按需下载。不下载语音包时键盘仍可离线打字。");
+        addBullet(parent, "语音结果：说话时实时预览，松手后定稿；语音自动标点默认关。开启时由 FireRedPunc/ct-punc 整段补标点，并在有实际文字、模型没有给句末标点时按句义补句号、问号、感叹号或省略号（英文仍保留逗号兜底）；中文整段会结合模型问号置信度和保守规则识别问句/感叹句/省略号，并给常见书名、影视名、歌曲名补《》。关闭时不做整段/末尾补标点、保留识别器自带标点。无论开关开/关，每次语音输入都会调用模型判断上一句与本句衔接处是否需要补标点；开启时还会重判上一句末尾的自动标点，不需要就删除，需要则按模型判定替换标点并衔接。提交前会去掉中文标点旁多余空格。之后按任意标点键可替换末尾自动句末标点；静音或只有标点时不插入内容。");
         addBullet(parent, "翻译：把底部功能键设为「翻译」后可打开面板，选择识别语种和目标语种，在当前输入框或选中文字上本机翻译。支持简体中文、繁體中文、English、한국어、日本語、Русский、Français、Deutsch、Español；简繁互转直接使用内置词典，无需下载；其他翻译首次使用需下载所需模型。韩语目前仅支持作为原文。");
         addBullet(parent, "模型管理：在「语音与翻译模型」里，语音基础包、大/中/小模型和翻译模型可点标题折叠；简繁转换已内置，无需下载；下载完成的模型集中显示在「已下载」，删除后回到原分类。");
 
         addSubheading(parent, "五、键盘与设置");
-        addBullet(parent, "上方功能栏：6 个功能键，默认从左到右为 **表情、复制、粘贴、悬浮键盘、撤回、收起键盘**；每个位置都可以设为「无」，可在设置里改。输入拼音、九键、14 键时这一排隐藏，候选条只显示候选读音和候选字，不再单独显示输入拼音行；首个候选读音及同音候选读音加粗；五笔编码行保留；字符联想时最右侧有“返回”可回到功能键；粘贴建议出现时优先显示粘贴并隐藏这一排。");
-        addBullet(parent, "悬浮与表情：悬浮键盘顶部把手可拖动移动窗口，旁边 **−/+** 按钮按整体比例缩小/放大（范围 **60%–100%**，默认 96%，设置会记住）；再点悬浮键恢复贴底。表情按钮打开 6 列大间距 emoji 面板，可上下滚动；底部左边「返回」、右边「删除」。横屏下 26键/英文/九键/14键/五笔的字母行左右分体，左右键组更窄并靠近两侧。");
-        addBullet(parent, "底部功能栏：四个功能键可分别设置为切换输入模式、复制、粘贴、剪贴板、手写、26 键、九键、14 键、五笔、表情、悬浮键盘、收起键盘、翻译、设置或「无」；中间滑动区可移动拼音光标或输入框光标。");
-        addBullet(parent, "输入模式：把功能键设为「切换输入模式」后，按设置中的输入模式切换顺序循环，默认中文拼音 → 9键 → 14键 → 五笔 → 手写；可在设置里勾选启用并用 ↑↓ 调整顺序；中/英键用于切换语言。");
+        addBullet(parent, "新手指引：首次安装打开设置页会进入两步引导，选择要下载的语音/翻译模型，以及要启用的输入法和切换顺序；之后可在设置里随时调整，模型也可以在「语音与翻译模型」里下载或删除。");
+        addBullet(parent, "上方功能栏：6 个功能键，默认从左到右为 **表情、复制、粘贴、悬浮键盘、撤回、收起键盘**；每个位置都可以设为「无」，可在设置里改。输入拼音、九键、14 键时这一排隐藏，候选条只显示候选读音和候选字，不再单独显示输入拼音行；首个候选读音及同音候选读音加粗；五笔、仓颉、笔画编码行保留；摩斯模式用多行预测面板替代候选条和顶部功能栏；字符联想时最右侧有“返回”可回到功能键；粘贴建议出现时优先显示粘贴并隐藏这一排。");
+        addBullet(parent, "悬浮与表情：悬浮键盘顶部把手可拖动移动窗口，旁边 **−/+** 按钮按整体比例缩小/放大（范围 **60%–100%**，默认 96%，设置会记住）；再点悬浮键恢复贴底。表情按钮打开 6 列 emoji 面板，顶部 9 个分类（笑脸/手势/爱心/动物/食物/运动/出行/物品/符号）可跳转，共 832 个常用表情，可上下滚动；底部左边「返回」、右边「删除」。横屏下 26键/英文/九键/14键/五笔/仓颉的字母行左右分体，左右键组更窄并靠近两侧。");
+        addBullet(parent, "底部功能栏：四个功能键可分别设置为切换输入模式、复制、粘贴、剪贴板、手写、26 键、九键、14 键、五笔、仓颉、笔画、摩斯、表情、悬浮键盘、收起键盘、翻译、设置或「无」；中间滑动区可移动拼音光标或输入框光标。");
+        addBullet(parent, "输入模式：把功能键设为「切换输入模式」后，按设置中的输入模式切换顺序循环，默认中文拼音 → 9键 → 14键 → 五笔 → 仓颉 → 笔画 → 摩斯 → 手写；可在设置里勾选启用并用 ↑↓ 调整顺序；普通中文输入时中/英键用于切换语言，摩斯页中/英键用于切换摩斯的英文/中文输出。");
         addBullet(parent, "字母提示与长按：字母上方显示数字/符号提示；长按字母可选择大写、符号或小写。");
-        addBullet(parent, "外观与高度：自动跟随系统或手动选择浅色/深色；竖屏键盘高度 60%–150%（100% 为原 135% 高度），横屏 80%–120%（100% 为原 95% 高度），分别保存、互不影响；拖动当前方向的高度滑块时会在本页底部弹出内嵌键盘并实时变化，不再跳转页面；调到另一方向时会提示先旋转手机。");
+        addBullet(parent, "外观与高度：自动跟随系统或手动选择浅色/深色；浅色为灰白水墨、墨色文字、灰蓝点缀与朱红印章，深色为中性墨灰、浅灰白文字与灰蓝，设置页、新手引导、键盘、候选条和桌面控件统一使用墨海风格；竖屏键盘高度 60%–150%（100% 为原 135% 高度），横屏 80%–120%（100% 为原 95% 高度），分别保存、互不影响；拖动当前方向的高度滑块时会在本页底部弹出内嵌键盘并实时变化，不再跳转页面；调到另一方向时会提示先旋转手机。");
     }
 
     private String appVersionName() {
@@ -1100,7 +1162,7 @@ public final class SettingsActivity extends Activity {
         tv.setText(text);
         tv.setTextSize(17f);
         tv.setTextColor(p.text);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setTypeface(Typeface.create("serif", Typeface.BOLD));
         tv.setPadding(0, 0, 0, dp(8));
         parent.addView(tv);
     }
@@ -1160,19 +1222,19 @@ public final class SettingsActivity extends Activity {
         boolean enabled = isOurImeEnabled();
         boolean current = isOurImeCurrent();
         if (current) {
-            statusView.setText("✅ 轻语输入法已启用，且为当前输入法");
+            statusView.setText("✅ 墨海输入法已启用，且为当前输入法");
             statusView.setTextColor(p.statusGood);
             statusDetail.setText("可以直接点下方任一「开始测试」或点输入框试用。也可以随时在任意输入框里切换到本输入法。");
         } else if (enabled) {
             statusView.setText("✅ 已启用，但尚未设为当前输入法");
             statusView.setTextColor(p.statusWarn);
-            statusDetail.setText("点上面「选择当前输入法」，在系统列表中选择「轻语输入法」。");
+            statusDetail.setText("点上面「选择当前输入法」，在系统列表中选择「墨海输入法」。");
         } else {
             statusView.setText("尚未启用");
             statusView.setTextColor(p.statusBad);
-            statusDetail.setText("点上面「启用轻语输入法」，在系统输入法列表里打开开关，然后返回选择它。");
+            statusDetail.setText("点上面「启用墨海输入法」，在系统输入法列表里打开开关，然后返回选择它。");
         }
         refreshModelManagerStatus();
-        maybePromptVoicePack();
+        maybeShowOnboarding();
     }
 }

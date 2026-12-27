@@ -6,5 +6,8 @@ public enum ChineseLayout {
     T9,
     FOURTEEN,
     WUBI,
+    CANGJIE,
+    STROKE,
+    MORSE,
     HANDWRITING
 }

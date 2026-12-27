@@ -31,6 +31,7 @@ import android.widget.Toast;
 
 import com.local.qingyuime.ime.ArithmeticEvaluator;
 import com.local.qingyuime.ime.Candidate;
+import com.local.qingyuime.ime.CangjieEngine;
 import com.local.qingyuime.ime.ChineseLayout;
 import com.local.qingyuime.ime.EmailSuffixes;
 import com.local.qingyuime.ime.EnglishDictionary;
@@ -38,6 +39,7 @@ import com.local.qingyuime.ime.HandwritingView;
 import com.local.qingyuime.ime.ImeLmReranker;
 import com.local.qingyuime.ime.FallbackPunctuation;
 import com.local.qingyuime.ime.MacBertCorrector;
+import com.local.qingyuime.ime.MorseEngine;
 import com.local.qingyuime.ime.VoicePunctuation;
 import com.local.qingyuime.ime.ImeView;
 import com.local.qingyuime.ime.InputCallbacks;
@@ -47,7 +49,9 @@ import com.local.qingyuime.ime.OfflineSpeech;
 import com.local.qingyuime.ime.Page;
 import com.local.qingyuime.ime.PinyinEngine;
 import com.local.qingyuime.ime.PinyinCorrection;
+import com.local.qingyuime.ime.PunctuationRefiner;
 import com.local.qingyuime.ime.ShiftStateMachine;
+import com.local.qingyuime.ime.StrokeEngine;
 import com.local.qingyuime.ime.UtilityAction;
 import com.shiyu.handwritten.runtime.HCCRRecognizer;
 import com.local.qingyuime.ime.VoiceText;
@@ -244,6 +248,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private volatile ZhVariantConverter zhVariantConverter;
 
     private WubiEngine wubiEngine;
+    private CangjieEngine cangjieEngine;
+    private StrokeEngine strokeEngine;
+    private MorseEngine morseEngine;
     private boolean floating;
     private boolean floatingPositionValid;
     private float floatingScale = DEFAULT_FLOATING_SCALE;
@@ -251,6 +258,13 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private int floatingY;
     private boolean wubiReady;
     private String wubiError;
+    private boolean cangjieReady;
+    private String cangjieError;
+    private boolean strokeReady;
+    private String strokeError;
+    private boolean morseReady;
+    private String morseError;
+    private boolean morseChinese;
     private OfflineSpeech offlineSpeech;
     private VoskSpeech voskSpeech;
     private XAsrSpeech xAsrSpeech;
@@ -578,15 +592,25 @@ public final class ImeService extends InputMethodService implements InputCallbac
     // ------------------------------------------------------------------
 
     private void loadDictionary() {
+        PinyinEngine pinyinEngine = null;
         try (InputStream chars = getAssets().open("dict/chars.tsv.gz");
              InputStream words = getAssets().open("dict/words.tsv.gz")) {
-            PinyinEngine e = new PinyinEngine();
-            e.load(chars, words);
-            engine = e;
+            pinyinEngine = new PinyinEngine();
+            pinyinEngine.load(chars, words);
+            engine = pinyinEngine;
             engineReady = true;
         } catch (Throwable t) {
             engineError = shortError(t);
             Log.e(TAG, "dictionary load failed", t);
+        }
+        if (pinyinEngine != null) {
+            // Optional million-entry coverage layer; a failure here must not
+            // disable the main dictionary.
+            try (InputStream extra = getAssets().open("dict/extra-words.tsv.gz")) {
+                pinyinEngine.loadExtra(extra);
+            } catch (Throwable t) {
+                Log.e(TAG, "extra dictionary load failed", t);
+            }
         }
         try (InputStream en = getAssets().open("dict/english.tsv.gz")) {
             EnglishDictionary dictionary = new EnglishDictionary();
@@ -605,6 +629,35 @@ public final class ImeService extends InputMethodService implements InputCallbac
         } catch (Throwable t) {
             wubiError = shortError(t);
             Log.e(TAG, "wubi dictionary load failed", t);
+        }
+        try (InputStream cangjie = getAssets().open("dict/cangjie.tsv.gz")) {
+            CangjieEngine e = new CangjieEngine();
+            e.load(cangjie);
+            cangjieEngine = e;
+            cangjieReady = true;
+        } catch (Throwable t) {
+            cangjieError = shortError(t);
+            Log.e(TAG, "cangjie dictionary load failed", t);
+        }
+        try (InputStream stroke = getAssets().open("dict/stroke.tsv.gz")) {
+            StrokeEngine e = new StrokeEngine();
+            e.load(stroke);
+            strokeEngine = e;
+            strokeReady = true;
+        } catch (Throwable t) {
+            strokeError = shortError(t);
+            Log.e(TAG, "stroke dictionary load failed", t);
+        }
+        try (InputStream en = getAssets().open("dict/english.tsv.gz");
+             InputStream words = getAssets().open("dict/words.tsv.gz");
+             InputStream chars = getAssets().open("dict/chars.tsv.gz")) {
+            MorseEngine e = new MorseEngine();
+            e.load(en, words, chars);
+            morseEngine = e;
+            morseReady = true;
+        } catch (Throwable t) {
+            morseError = shortError(t);
+            Log.e(TAG, "morse dictionary load failed", t);
         }
         try {
             zhVariantConverter = loadZhVariantConverter();
@@ -1244,6 +1297,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (cnLayout == ChineseLayout.T9) return Page.T9;
         if (cnLayout == ChineseLayout.FOURTEEN) return Page.FOURTEEN;
         if (cnLayout == ChineseLayout.WUBI) return Page.WUBI;
+        if (cnLayout == ChineseLayout.CANGJIE) return Page.CANGJIE;
+        if (cnLayout == ChineseLayout.STROKE) return Page.STROKE;
+        if (cnLayout == ChineseLayout.MORSE) return Page.MORSE;
         if (cnLayout == ChineseLayout.HANDWRITING) return Page.HANDWRITING;
         return Page.CN_QWERTY;
     }
@@ -1251,6 +1307,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private void refreshAll() {
         if (view == null) return;
         if (currentPage() == Page.HANDWRITING) ensureHandwritingInit();
+        view.setMorseChinese(morseChinese);
         view.setEnterLabel(computeEnterLabel());
         view.setMode(currentPage(), englishMode, cnLayout, shift.get(), symbolPageIndex);
         updateCandidatesUi();
@@ -1405,6 +1462,94 @@ public final class ImeService extends InputMethodService implements InputCallbac
                     view.setCandidates(Collections.emptyList(), "", "五笔：输入编码后选字");
                 }
             }
+        } else if (page == Page.CANGJIE) {
+            currentCandidates = Collections.emptyList();
+            if (!composition.isEmpty()) {
+                if (cangjieReady && cangjieEngine != null) {
+                    List<Candidate> found =
+                            cangjieEngine.candidatesForCode(composition, 50);
+                    found = injectLearnedCandidates(found, "cangjie", composition);
+                    found = applyContextRanking(found,
+                            committedBefore(8), committedAfter(8));
+                    found = applyLearnedRanking(found, "cangjie", composition);
+                    if (found.size() > 50) {
+                        found = new ArrayList<>(found.subList(0, 50));
+                    }
+                    currentCandidates = found;
+                    view.setCandidates(found, composition,
+                            found.isEmpty() ? "仓颉：无此编码" : null);
+                } else {
+                    currentCandidates = Collections.emptyList();
+                    view.setCandidates(Collections.emptyList(), composition,
+                            cangjieError != null ? "仓颉词库加载失败：" + cangjieError
+                                    : "仓颉词库加载中…");
+                }
+            } else {
+                List<Candidate> predictions = buildNextCharCandidates();
+                if (!predictions.isEmpty()) {
+                    nextCharCandidates = predictions;
+                    currentCandidates = predictions;
+                    view.setCandidates(predictions, " ", null, true);
+                } else {
+                    currentCandidates = Collections.emptyList();
+                    view.setCandidates(Collections.emptyList(), "", "仓颉：输入编码后选字");
+                }
+            }
+        } else if (page == Page.STROKE) {
+            currentCandidates = Collections.emptyList();
+            if (!composition.isEmpty()) {
+                if (strokeReady && strokeEngine != null) {
+                    List<Candidate> found =
+                            strokeEngine.candidatesForInput(composition, 50);
+                    found = injectLearnedCandidates(found, "stroke", composition);
+                    found = applyContextRanking(found,
+                            committedBefore(8), committedAfter(8));
+                    found = applyLearnedRanking(found, "stroke", composition);
+                    if (found.size() > 50) {
+                        found = new ArrayList<>(found.subList(0, 50));
+                    }
+                    currentCandidates = found;
+                    view.setCandidates(found, composition,
+                            found.isEmpty() ? "笔画：没有匹配" : null);
+                } else {
+                    currentCandidates = Collections.emptyList();
+                    view.setCandidates(Collections.emptyList(), composition,
+                            strokeError != null ? "笔画词库加载失败：" + strokeError
+                                    : "笔画词库加载中…");
+                }
+            } else {
+                List<Candidate> predictions = buildNextCharCandidates();
+                if (!predictions.isEmpty()) {
+                    nextCharCandidates = predictions;
+                    currentCandidates = predictions;
+                    view.setCandidates(predictions, " ", null, true);
+                } else {
+                    currentCandidates = Collections.emptyList();
+                    view.setCandidates(Collections.emptyList(), "", "笔画：按笔顺输入");
+                }
+            }
+        } else if (page == Page.MORSE) {
+            currentCandidates = Collections.emptyList();
+            if (view != null) view.setMorseChinese(morseChinese);
+            if (!composition.isEmpty()) {
+                if (morseReady && morseEngine != null) {
+                    List<Candidate> found =
+                            morseEngine.candidatesForInput(composition, morseChinese, 50);
+                    currentCandidates = found;
+                    view.setCandidates(found, composition,
+                            found.isEmpty()
+                                    ? (morseChinese ? "摩斯：没有匹配的中文" : "摩斯：没有匹配的英文")
+                                    : null);
+                } else {
+                    view.setCandidates(Collections.emptyList(), composition,
+                            morseError != null ? "摩斯词库加载失败：" + morseError
+                                    : "摩斯词库加载中…");
+                }
+            } else {
+                view.setCandidates(Collections.emptyList(), "",
+                        morseChinese ? "摩斯：按 · 和 — 输入中文"
+                                : "摩斯：按 · 和 — 输入英文");
+            }
         } else if (page == Page.HANDWRITING) {
             currentCandidates = Collections.emptyList();
             if (!handCandidates.isEmpty()) {
@@ -1501,6 +1646,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
         Page page = currentPage();
         if (page != Page.CN_QWERTY && page != Page.T9
                 && page != Page.FOURTEEN && page != Page.WUBI
+                && page != Page.CANGJIE && page != Page.STROKE
                 && page != Page.EN_QWERTY && page != Page.NUMBER
                 && page != Page.SYMBOL) {
             return Collections.emptyList();
@@ -1611,6 +1757,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (view != null && view.hasClipboardSuggestion()
                 && (page == Page.CN_QWERTY || page == Page.T9
                 || page == Page.FOURTEEN || page == Page.WUBI
+                || page == Page.CANGJIE || page == Page.STROKE
                 || page == Page.EN_QWERTY)) {
             return Collections.emptyList();
         }
@@ -1875,7 +2022,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (view == null) return;
         Page page = currentPage();
         if ((page == Page.CN_QWERTY || page == Page.T9
-                || page == Page.FOURTEEN || page == Page.WUBI)
+                || page == Page.FOURTEEN || page == Page.WUBI
+                || page == Page.CANGJIE || page == Page.STROKE
+                || page == Page.MORSE)
                 && !composition.isEmpty()) {
             view.setCompositionCaret(pinyinCaret);
         } else {
@@ -1894,8 +2043,20 @@ public final class ImeService extends InputMethodService implements InputCallbac
         InputConnection ic = getCurrentInputConnection();
         String text;
         Page page = currentPage();
-        if ((page == Page.CN_QWERTY || page == Page.T9
-                || page == Page.FOURTEEN || page == Page.WUBI)
+        boolean discardMorse = false;
+        if (page == Page.MORSE) {
+            if (!currentCandidates.isEmpty()
+                    && currentCandidates.get(0).consume >= composition.length()) {
+                text = currentCandidates.get(0).text;
+            } else {
+                // Raw dots/dashes are not text; do not let them leak into the
+                // host when the user leaves the Morse page without choosing.
+                text = "";
+                discardMorse = true;
+            }
+        } else if ((page == Page.CN_QWERTY || page == Page.T9
+                || page == Page.FOURTEEN || page == Page.WUBI
+                || page == Page.CANGJIE || page == Page.STROKE)
                 && !currentCandidates.isEmpty()
                 && currentCandidates.get(0).consume >= composition.length()) {
             text = currentCandidates.get(0).text;
@@ -1904,8 +2065,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
         }
         String before = committedBefore(8);
         if (ic != null) {
-            ic.commitText(text, 1);
-            learnNextChars(before, text);
+            if (discardMorse) {
+                ic.setComposingText("", 1);
+            } else {
+                ic.commitText(text, 1);
+                learnNextChars(before, text);
+            }
         }
         debug("finalize composition=" + composition + " as=" + text);
         composition = "";
@@ -2112,9 +2277,16 @@ public final class ImeService extends InputMethodService implements InputCallbac
             }
             return;
         }
-        if (page == Page.CN_QWERTY || page == Page.FOURTEEN || page == Page.WUBI) {
-            insertAtPinyinCaret(c);
+        if (page == Page.CN_QWERTY || page == Page.FOURTEEN
+                || page == Page.WUBI || page == Page.CANGJIE) {
+            insertAtPinyinCaret(page == Page.CANGJIE
+                    ? Character.toLowerCase(c) : c);
             updateHostAndCandidates();
+        } else if (page == Page.MORSE) {
+            if (c == '.' || c == '-') {
+                insertAtPinyinCaret(c);
+                updateHostAndCandidates();
+            }
         }
     }
 
@@ -2122,9 +2294,16 @@ public final class ImeService extends InputMethodService implements InputCallbac
     public void onT9Digit(int digit) {
         dismissClipboardSuggestion();
         clearVoicePeriodPending();
-        if (currentPage() != Page.T9) return;
+        Page page = currentPage();
+        if (page != Page.T9 && page != Page.STROKE) return;
         debug("onT9Digit " + digit + " composition=" + composition);
-        insertAtPinyinCaret((char) ('0' + digit));
+        if (page == Page.STROKE) {
+            char stroke = StrokeEngine.strokeForDigit(digit);
+            if (stroke == 0) return;
+            insertAtPinyinCaret(stroke);
+        } else {
+            insertAtPinyinCaret((char) ('0' + digit));
+        }
         updateHostAndCandidates();
     }
 
@@ -2133,7 +2312,8 @@ public final class ImeService extends InputMethodService implements InputCallbac
         Page page = currentPage();
         debug("onShift page=" + page + " english=" + englishMode + " shift=" + shift.get());
         if (page != Page.CN_QWERTY && page != Page.EN_QWERTY
-                && page != Page.FOURTEEN && page != Page.WUBI) return;
+                && page != Page.FOURTEEN && page != Page.WUBI
+                && page != Page.CANGJIE) return;
         if (!englishMode) {
             finalizeCompositionForModeSwitch();
             clearLeavingHandwriting();
@@ -2154,7 +2334,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 + " shift=" + shift.get());
         if (!composition.isEmpty() && (currentPage() == Page.CN_QWERTY
                 || currentPage() == Page.T9 || currentPage() == Page.FOURTEEN
-                || currentPage() == Page.WUBI)) {
+                || currentPage() == Page.WUBI
+                || currentPage() == Page.CANGJIE
+                || currentPage() == Page.STROKE
+                || currentPage() == Page.MORSE)) {
             clearUndoHistory();
             cancelManualBuild();
             if (pinyinCaret < 0 || pinyinCaret > composition.length()) {
@@ -2174,6 +2357,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
                     || currentPage() == Page.T9
                     || currentPage() == Page.FOURTEEN
                     || currentPage() == Page.WUBI
+                    || currentPage() == Page.CANGJIE
+                    || currentPage() == Page.STROKE
+                    || currentPage() == Page.MORSE
                     || currentPage() == Page.HANDWRITING) {
                 updateCandidatesUi();
             }
@@ -2185,6 +2371,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 || currentPage() == Page.T9
                 || currentPage() == Page.FOURTEEN
                 || currentPage() == Page.WUBI
+                || currentPage() == Page.CANGJIE
+                || currentPage() == Page.STROKE
+                || currentPage() == Page.MORSE
                 || currentPage() == Page.HANDWRITING) {
             updateCandidatesUi();
         }
@@ -2315,8 +2504,27 @@ public final class ImeService extends InputMethodService implements InputCallbac
             updateCandidatesUi();
             return;
         }
+        if (page == Page.MORSE && !composition.isEmpty()) {
+            if (!currentCandidates.isEmpty()) {
+                applyCandidate(currentCandidates.get(0));
+            } else {
+                cancelManualBuild();
+                composition = "";
+                pinyinCaret = 0;
+                currentCandidates = Collections.emptyList();
+                InputConnection ic = getCurrentInputConnection();
+                if (hostComposingActive && ic != null) {
+                    ic.setComposingText("", 1);
+                }
+                hostComposingActive = false;
+                commitUndoableSpace();
+                updateCandidatesUi();
+            }
+            return;
+        }
         if ((page == Page.CN_QWERTY || page == Page.T9
-                || page == Page.FOURTEEN || page == Page.WUBI)
+                || page == Page.FOURTEEN || page == Page.WUBI
+                || page == Page.CANGJIE || page == Page.STROKE)
                 && !composition.isEmpty()) {
             if (!currentCandidates.isEmpty()) {
                 applyCandidate(currentCandidates.get(0));
@@ -2419,7 +2627,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
         clearVoicePeriodPending();
         Page page = currentPage();
         if (page != Page.CN_QWERTY && page != Page.T9
-                && page != Page.FOURTEEN && page != Page.WUBI) return;
+                && page != Page.FOURTEEN && page != Page.WUBI
+                && page != Page.CANGJIE && page != Page.STROKE
+                && page != Page.MORSE) return;
         cancelManualBuild();
         if (index < 0) index = 0;
         if (index > composition.length()) index = composition.length();
@@ -2434,7 +2644,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (direction == 0) return;
         Page page = currentPage();
         if (!composition.isEmpty() && (page == Page.CN_QWERTY || page == Page.T9
-                || page == Page.FOURTEEN || page == Page.WUBI)) {
+                || page == Page.FOURTEEN || page == Page.WUBI
+                || page == Page.CANGJIE || page == Page.STROKE
+                || page == Page.MORSE)) {
             int next = pinyinCaret + (direction < 0 ? -1 : 1);
             if (next < 0) next = 0;
             if (next > composition.length()) next = composition.length();
@@ -2447,7 +2659,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
         }
         if (page != Page.EN_QWERTY && page != Page.CN_QWERTY
                 && page != Page.T9 && page != Page.FOURTEEN
-                && page != Page.WUBI && page != Page.HANDWRITING) return;
+                && page != Page.WUBI && page != Page.CANGJIE
+                && page != Page.STROKE && page != Page.MORSE
+                && page != Page.HANDWRITING) return;
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         sendArrow(ic, direction < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -2490,6 +2704,15 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     @Override
     public void onToggleLanguage() {
+        if (panelPage == null && cnLayout == ChineseLayout.MORSE && !englishMode) {
+            // Morse has its own output language and keeps the dot/dash input
+            // stream, so the language key switches English/Chinese predictions
+            // instead of changing the keyboard layout.
+            morseChinese = !morseChinese;
+            if (view != null) view.setMorseChinese(morseChinese);
+            refreshAll();
+            return;
+        }
         if (panelPage != null) {
             leaveCurrentPageForSwitch();
             panelPage = null;
@@ -2584,6 +2807,42 @@ public final class ImeService extends InputMethodService implements InputCallbac
     }
 
     @Override
+    public void onOpenCnCangjie() {
+        if (!englishMode && panelPage == null && cnLayout == ChineseLayout.CANGJIE) return;
+        leaveCurrentPageForSwitch();
+        englishMode = false;
+        panelPage = null;
+        cnLayout = ChineseLayout.CANGJIE;
+        resetShift();
+        if (view != null) view.clearHandwriting();
+        refreshAll();
+    }
+
+    @Override
+    public void onOpenCnStroke() {
+        if (!englishMode && panelPage == null && cnLayout == ChineseLayout.STROKE) return;
+        leaveCurrentPageForSwitch();
+        englishMode = false;
+        panelPage = null;
+        cnLayout = ChineseLayout.STROKE;
+        resetShift();
+        if (view != null) view.clearHandwriting();
+        refreshAll();
+    }
+
+    @Override
+    public void onOpenCnMorse() {
+        if (!englishMode && panelPage == null && cnLayout == ChineseLayout.MORSE) return;
+        leaveCurrentPageForSwitch();
+        englishMode = false;
+        panelPage = null;
+        cnLayout = ChineseLayout.MORSE;
+        resetShift();
+        if (view != null) view.clearHandwriting();
+        refreshAll();
+    }
+
+    @Override
     public void onBack() {
         if (panelPage == null) return;
         if (panelPage == Page.TRANSLATE) {
@@ -2625,6 +2884,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
             onOpenCnFourteen();
         } else if (layout == ChineseLayout.WUBI) {
             onOpenCnWubi();
+        } else if (layout == ChineseLayout.CANGJIE) {
+            onOpenCnCangjie();
+        } else if (layout == ChineseLayout.STROKE) {
+            onOpenCnStroke();
+        } else if (layout == ChineseLayout.MORSE) {
+            onOpenCnMorse();
         } else if (layout == ChineseLayout.HANDWRITING) {
             onOpenHandwriting();
         } else {
@@ -2697,7 +2962,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
             return;
         }
         if (currentPage() != Page.CN_QWERTY && currentPage() != Page.T9
-                && currentPage() != Page.FOURTEEN && currentPage() != Page.WUBI) return;
+                && currentPage() != Page.FOURTEEN && currentPage() != Page.WUBI
+                && currentPage() != Page.CANGJIE
+                && currentPage() != Page.STROKE
+                && currentPage() != Page.MORSE) return;
         if (composition.isEmpty()) {
             if (!nextCharCandidates.isEmpty()) applyNextCharCandidate(candidate);
             return;
@@ -2740,7 +3008,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (consume <= 0) return;
         String mode = currentPage() == Page.CN_QWERTY ? "26"
                 : currentPage() == Page.T9 ? "9"
-                : currentPage() == Page.FOURTEEN ? "14" : "wubi";
+                : currentPage() == Page.FOURTEEN ? "14"
+                : currentPage() == Page.CANGJIE ? "cangjie"
+                : currentPage() == Page.STROKE ? "stroke"
+                : currentPage() == Page.MORSE ? "morse" : "wubi";
         if (manualInput == null && consume < composition.length()
                 && composition.length() <= MANUAL_MAX) {
             manualInput = composition;
@@ -2861,6 +3132,15 @@ public final class ImeService extends InputMethodService implements InputCallbac
         clipboardLastSeenTimestamp = timestamp;
     }
 
+    private boolean clipboardPasteHintEnabled() {
+        return Prefs.isClipboardPasteHintEnabled(this);
+    }
+
+    private void markCurrentClipboardSeen() {
+        ClipData clip = readPrimaryClip();
+        rememberClipboardSeen(clipboardText(clip), clipboardTimestamp(clip));
+    }
+
     /**
      * Clipboard suggestion is a one-shot offer: after a copy it is shown once
      * (immediately if the keyboard is up, otherwise the first time the keyboard
@@ -2868,6 +3148,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
      */
     private void onClipboardChanged() {
         if (SystemClock.elapsedRealtime() - clipboardOwnWriteAt < 1500L) return;
+        if (!clipboardPasteHintEnabled()) {
+            clipboardSuggestionPending = false;
+            markCurrentClipboardSeen();
+            if (view != null) view.setClipboardSuggestion("");
+            return;
+        }
         clipboardSuggestionPending = true;
         if (inputViewVisible) {
             clipboardSuggestionPending = false;
@@ -2876,6 +3162,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
     }
 
     private void offerClipboardSuggestionFromIme() {
+        if (!clipboardPasteHintEnabled()) {
+            clipboardSuggestionPending = false;
+            markCurrentClipboardSeen();
+            if (view != null) view.setClipboardSuggestion("");
+            return;
+        }
         clipboardSuggestionPending = true;
         if (inputViewVisible) {
             clipboardSuggestionPending = false;
@@ -2885,6 +3177,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     private void refreshClipboardSuggestionOnOpen() {
         if (view == null) return;
+        if (!clipboardPasteHintEnabled()) {
+            clipboardSuggestionPending = false;
+            markCurrentClipboardSeen();
+            view.setClipboardSuggestion("");
+            return;
+        }
         ClipData clip = readPrimaryClip();
         String text = clipboardText(clip);
         long timestamp = clipboardTimestamp(clip);
@@ -2911,6 +3209,11 @@ public final class ImeService extends InputMethodService implements InputCallbac
 
     private void showClipboardSuggestionNow() {
         if (view == null) return;
+        if (!clipboardPasteHintEnabled()) {
+            clipboardSuggestionPending = false;
+            view.setClipboardSuggestion("");
+            return;
+        }
         ClipData clip = readPrimaryClip();
         String text = clipboardText(clip);
         rememberClipboardSeen(text, clipboardTimestamp(clip));
@@ -2928,6 +3231,9 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (text != null && !text.trim().isEmpty() && composition.isEmpty()
                 && (page == Page.CN_QWERTY || page == Page.T9
                 || page == Page.FOURTEEN || page == Page.WUBI
+                || page == Page.CANGJIE || page == Page.STROKE
+                || page == Page.MORSE
+                || page == Page.HANDWRITING
                 || page == Page.EN_QWERTY)) {
             // The paste offer takes precedence over idle next-character
             // predictions; typing will dismiss it and resume normal candidates.
@@ -2988,7 +3294,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 return;
             }
             clipboardOwnWriteAt = SystemClock.elapsedRealtime();
-            cm.setPrimaryClip(ClipData.newPlainText("轻语输入法", text));
+            cm.setPrimaryClip(ClipData.newPlainText("墨海输入法", text));
             rememberClip(text);
             lastOwnCopy = text;
             lastOwnCopyAt = SystemClock.elapsedRealtime();
@@ -3582,8 +3888,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 source = "ct-punc（FireRed 无内部标点，兜底采用）";
             }
         }
+        String modelOutput = restored;
+        String refined = PunctuationRefiner.refine(restored);
+        if (refined != null && !refined.isEmpty()) restored = refined;
         diag.field("标点模型", source);
-        diag.field("模型是否改动文本", !restored.equals(text));
+        diag.field("模型是否改动文本", !modelOutput.equals(text));
+        diag.field("句末与书名号增强", !restored.equals(modelOutput) ? "已按句义调整" : "无");
         return restored;
     }
 
@@ -3605,7 +3915,7 @@ public final class ImeService extends InputMethodService implements InputCallbac
     private static boolean isPunctuationChar(char c) {
         return c == '，' || c == '。' || c == '？' || c == '！' || c == '、'
                 || c == '；' || c == '：' || c == ',' || c == '.' || c == '?'
-                || c == '!' || c == ';' || c == ':';
+                || c == '!' || c == ';' || c == ':' || c == '…';
     }
 
     private static final class BoundaryResult {
@@ -4327,10 +4637,11 @@ public final class ImeService extends InputMethodService implements InputCallbac
         }
         String commitText = action == VoicePanelView.ACTION_NONE
                 ? (autoPunctuation
-                ? VoiceText.addCommaIfNeeded(text, englishMode) : text) : text;
+                ? VoiceText.addSentenceEndingIfNeeded(text, englishMode) : text) : text;
         boolean autoTrailingPunctuation = autoPunctuation
                 && !VoiceText.endsWithPunctuation(beforeAutoPunctuation)
-                && VoiceText.endsWithPunctuation(commitText);
+                && VoiceText.endsWithPunctuation(commitText)
+                && !VoiceText.endsWithEllipsis(commitText);
         diag.field("最终提交", commitText).save(this);
         commitDirect(commitText);
         learnNextChars(before, commitText);
@@ -4490,10 +4801,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
     }
 
     /**
-     * Remember the punctuation that voice input added at the end (the auto
-     * comma, or a sentence period from the model) so the next chosen
-     * punctuation can replace it. English auto-comma includes a trailing
-     * space, so remember how many characters to remove.
+     * Remember the sentence-ending punctuation from voice so the next chosen
+     * punctuation can replace it. This covers the auto comma/period, questions,
+     * exclamations and the two-character Chinese ellipsis. English auto-comma
+     * includes a trailing space, so remember how many characters to remove.
      */
     private void armVoicePeriodReplacement(String text) {
         clearVoicePeriodPending();
@@ -4509,8 +4820,12 @@ public final class ImeService extends InputMethodService implements InputCallbac
                 return;
             }
         }
+        if (end == '…' && text.length() >= 2 && text.charAt(text.length() - 2) == '…') {
+            deleteCount = 2;
+        }
         if (end != '。' && end != '.' && end != '．'
-                && end != '，' && end != ',') {
+                && end != '，' && end != ',' && end != '？' && end != '?'
+                && end != '！' && end != '!' && end != '…') {
             return;
         }
         InputConnection ic = getCurrentInputConnection();
@@ -4604,7 +4919,10 @@ public final class ImeService extends InputMethodService implements InputCallbac
         if (before == null || before.length() != expectedPos + deleteCount) return false;
         char last = before.charAt(expectedPos);
         if (last != '。' && last != '.' && last != '．'
-                && last != '，' && last != ',') return false;
+                && last != '，' && last != ',' && last != '？' && last != '?'
+                && last != '！' && last != '!' && last != '…') return false;
+        if (last == '…' && deleteCount == 2
+                && before.charAt(expectedPos + 1) != '…') return false;
         try {
             ic.deleteSurroundingText(deleteCount, 0);
             return true;

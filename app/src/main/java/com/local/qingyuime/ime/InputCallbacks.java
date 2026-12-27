@@ -42,6 +42,12 @@ public interface InputCallbacks {
 
     void onOpenCnWubi();
 
+    void onOpenCnCangjie();
+
+    void onOpenCnStroke();
+
+    void onOpenCnMorse();
+
     void onBack();
 
     void onSymbolMore();

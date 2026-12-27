@@ -13,16 +13,6 @@ import com.local.qingyuime.UiPalette;
 
 /** Offline emoji grid with the same vertical scrolling feel as the symbol panel. */
 public final class EmojiPanelView extends View {
-    private static final String[] EMOJIS = {
-            "😀","😃","😄","😁","😆","😅","😂","🤣",
-            "😊","😇","🙂","🙃","😉","😌","😍","🥰",
-            "😘","😗","😙","😚","😋","😛","😝","😜",
-            "🤪","🤨","🧐","🤓","😎","🤩","🥳","😏",
-            "😒","😞","😔","😟","😕","🙁","☹️","😣",
-            "😖","😫","😩","🥺","😢","😭","😤","😠",
-            "😡","🤬","🤯","😳","🥵","🥶","😱","😨",
-            "👍","👎","👌","✌️","🤞","❤️","💔","🔥"
-    };
     private static final int COLS = 6;
     private static final int VISIBLE_ROWS = 5;
 
@@ -31,6 +21,7 @@ public final class EmojiPanelView extends View {
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF gridRect = new RectF();
+    private final RectF tabRect = new RectF();
     private final RectF backRect = new RectF();
     private final RectF deleteRect = new RectF();
 
@@ -45,6 +36,7 @@ public final class EmojiPanelView extends View {
     private float downScroll;
     private int pressedIndex = -1;
     private int pressedAction = 0; // 1 = back, 2 = delete
+    private int activeCategory = 0;
     private boolean scrolling;
 
     public EmojiPanelView(Context context) {
@@ -95,14 +87,16 @@ public final class EmojiPanelView extends View {
                 margin + half - actionInset, bottom);
         deleteRect.set(margin + half + gap + actionInset, bottom - actionHeight,
                 w - margin - actionInset, bottom);
-        gridRect.set(margin, margin, w - margin, backRect.top - gap);
+        tabRect.set(margin, margin, w - margin, margin + dp(22f * heightScale));
+        gridRect.set(margin, tabRect.bottom + gap, w - margin, backRect.top - gap);
         cellWidth = gridRect.width() / COLS;
         cellHeight = gridRect.height() / VISIBLE_ROWS;
         updateMaxScroll();
+        updateActiveCategoryFromScroll();
     }
 
     private void updateMaxScroll() {
-        int rows = (EMOJIS.length + COLS - 1) / COLS;
+        int rows = (EmojiCatalog.EMOJIS.length + COLS - 1) / COLS;
         float contentHeight = rows * cellHeight;
         maxScroll = Math.max(0f, contentHeight - gridRect.height());
         if (scrollY > maxScroll) scrollY = maxScroll;
@@ -120,12 +114,13 @@ public final class EmojiPanelView extends View {
             strokePaint.setColor(palette.keyStroke);
             canvas.drawRoundRect(gridRect, radius, radius, strokePaint);
         }
-        int rows = (EMOJIS.length + COLS - 1) / COLS;
+        int rows = (EmojiCatalog.EMOJIS.length + COLS - 1) / COLS;
         float density = getResources().getDisplayMetrics().scaledDensity;
-        textPaint.setTextSize(21f * density * heightScale);
+        textPaint.setTextSize(19f * density * heightScale);
         textPaint.setColor(palette.text);
         float top = gridRect.top - scrollY;
-        for (int i = 0; i < EMOJIS.length; i++) {
+        for (int i = 0; i < EmojiCatalog.EMOJIS.length; i++) {
+            if (EmojiCatalog.EMOJIS[i].isEmpty()) continue;
             int row = i / COLS;
             int col = i % COLS;
             float x = gridRect.left + col * cellWidth;
@@ -141,8 +136,10 @@ public final class EmojiPanelView extends View {
                 fillPaint.setAlpha(255);
             }
             RectF cell = new RectF(x, y, x + cellWidth, y + cellHeight);
-            drawCentered(canvas, EMOJIS[i], cell, textPaint);
+            drawCentered(canvas, EmojiCatalog.EMOJIS[i], cell, textPaint);
         }
+
+        drawCategoryTabs(canvas);
 
         fillPaint.setColor(palette.railBg);
         canvas.drawRoundRect(backRect, radius, radius, fillPaint);
@@ -160,6 +157,31 @@ public final class EmojiPanelView extends View {
         drawCentered(canvas, "删除", deleteRect, labelPaint);
     }
 
+    private void drawCategoryTabs(Canvas canvas) {
+        int count = EmojiCatalog.CATEGORY_NAMES.length;
+        if (count == 0 || tabRect.width() <= 0f) return;
+        float density = getResources().getDisplayMetrics().scaledDensity;
+        float slot = tabRect.width() / count;
+        float radius = dp(7f * heightScale);
+        labelPaint.setTextSize(11f * density * heightScale);
+        for (int i = 0; i < count; i++) {
+            RectF slotRect = new RectF(tabRect.left + i * slot, tabRect.top,
+                    tabRect.left + (i + 1) * slot, tabRect.bottom);
+            if (i == activeCategory) {
+                fillPaint.setColor(palette.chipActiveBg);
+                float inset = dp(2f);
+                RectF pill = new RectF(slotRect.left + inset, slotRect.top + inset,
+                        slotRect.right - inset, slotRect.bottom - inset);
+                canvas.drawRoundRect(pill, radius, radius, fillPaint);
+            }
+            labelPaint.setColor(i == activeCategory
+                    ? palette.chipActiveText : palette.subText);
+            drawCentered(canvas, EmojiCatalog.CATEGORY_NAMES[i], slotRect, labelPaint);
+        }
+        labelPaint.setColor(palette.text);
+        labelPaint.setTextSize(13f * density * heightScale);
+    }
+
     private void drawCentered(Canvas canvas, String text, RectF rect, Paint paint) {
         Paint.FontMetrics fm = paint.getFontMetrics();
         float y = rect.centerY() - (fm.ascent + fm.descent) / 2f;
@@ -167,12 +189,32 @@ public final class EmojiPanelView extends View {
     }
 
     private int emojiAt(float x, float y) {
+        if (cellHeight <= 0f || cellWidth <= 0f) return -1;
         float localY = y - gridRect.top + scrollY;
         int row = (int) Math.floor(localY / cellHeight);
         int col = (int) Math.floor((x - gridRect.left) / cellWidth);
         if (row < 0 || col < 0 || col >= COLS) return -1;
         int index = row * COLS + col;
-        return index < EMOJIS.length ? index : -1;
+        return index >= 0 && index < EmojiCatalog.EMOJIS.length
+                && !EmojiCatalog.EMOJIS[index].isEmpty() ? index : -1;
+    }
+
+    private void scrollToCategory(int index) {
+        if (index < 0 || index >= EmojiCatalog.CATEGORY_STARTS.length) return;
+        float target = (EmojiCatalog.CATEGORY_STARTS[index] / COLS) * cellHeight;
+        scrollY = Math.max(0f, Math.min(maxScroll, target));
+    }
+
+    private void updateActiveCategoryFromScroll() {
+        if (cellHeight <= 0f) return;
+        int topRow = (int) Math.floor(scrollY / cellHeight);
+        int topItem = topRow * COLS;
+        int best = 0;
+        for (int i = 0; i < EmojiCatalog.CATEGORY_STARTS.length; i++) {
+            if (EmojiCatalog.CATEGORY_STARTS[i] <= topItem) best = i;
+            else break;
+        }
+        if (activeCategory != best) activeCategory = best;
     }
 
     @Override
@@ -182,6 +224,18 @@ public final class EmojiPanelView extends View {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 clearPressed();
+                if (tabRect.contains(x, y)) {
+                    int count = EmojiCatalog.CATEGORY_NAMES.length;
+                    if (count > 0 && tabRect.width() > 0f) {
+                        int cat = (int) ((x - tabRect.left) / (tabRect.width() / count));
+                        cat = Math.max(0, Math.min(count - 1, cat));
+                        activeCategory = cat;
+                        scrollToCategory(cat);
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        invalidate();
+                    }
+                    return true;
+                }
                 if (gridRect.contains(x, y)) {
                     int index = emojiAt(x, y);
                     if (index >= 0) {
@@ -213,6 +267,7 @@ public final class EmojiPanelView extends View {
                     if (Math.abs(dy) > dp(10f) && maxScroll > 0f) {
                         scrolling = true;
                         scrollY = Math.max(0f, Math.min(maxScroll, downScroll - dy));
+                        updateActiveCategoryFromScroll();
                         invalidate();
                     }
                     return true;
@@ -223,8 +278,12 @@ public final class EmojiPanelView extends View {
                     int index = pressedIndex;
                     boolean wasScrolling = scrolling;
                     clearPressed();
-                    if (!wasScrolling && index >= 0 && index < EMOJIS.length) {
-                        if (callbacks != null) callbacks.onInsertText(EMOJIS[index]);
+                    if (!wasScrolling && index >= 0
+                            && index < EmojiCatalog.EMOJIS.length
+                            && !EmojiCatalog.EMOJIS[index].isEmpty()) {
+                        if (callbacks != null) {
+                            callbacks.onInsertText(EmojiCatalog.EMOJIS[index]);
+                        }
                     }
                     return true;
                 }

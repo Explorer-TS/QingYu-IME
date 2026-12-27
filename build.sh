@@ -15,8 +15,8 @@ fi
 # 4.0.0: X-ASR/SenseVoice/FireRedPunc/ct-punc/MacBERT are distributed as
 # downloadable model packs (tools/build_model_packs.py). Only base assets go
 # into the APK; the native runtimes and small models stay embedded.
-VERSION=4.0.0
-OUT=dist/qingyu-ime-${VERSION}.apk
+VERSION=4.5.1
+OUT=dist/mohai-ime-${VERSION}.apk
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 BT="${QINGYU_BUILD_TOOLS:-$SDK_ROOT/build-tools/34.0.0}"
 AJAR="${QINGYU_ANDROID_JAR:-$SDK_ROOT/platforms/android-34/android.jar}"
@@ -45,7 +45,7 @@ done
 SIGN=1
 if [ "${QINGYU_UNSIGNED:-0}" = "1" ]; then
   SIGN=0
-  OUT="dist/qingyu-ime-${VERSION}-unsigned.apk"
+  OUT="dist/mohai-ime-${VERSION}-unsigned.apk"
 else
   KEYSTORE="${QINGYU_KEYSTORE:-$HOME/.config/qingyu/qingyu-release.keystore}"
   KEY_ALIAS="${QINGYU_KEY_ALIAS:-qingyu}"
@@ -63,9 +63,10 @@ else
   fi
 fi
 
-rm -rf build/classes build/dex build/stage build/assets-lite build/base.apk build/aligned.apk build/res.zip build/sources.txt
+rm -rf build/classes build/dex build/stage build/assets-lite build/gen build/base.apk build/aligned.apk build/res.zip build/sources.txt
 mkdir -p build/classes build/dex build/stage dist
 mkdir -p build/assets-lite
+mkdir -p build/gen
 for item in app/src/main/assets/*; do
   case "$(basename "$item")" in
     xasr|firered|punc|sensevoice|csc) continue ;;
@@ -82,10 +83,11 @@ q "$BT/aapt2" compile --dir app/src/main/res -o build/res.zip
 echo '[2/7] aapt2 link'
 q "$BT/aapt2" link -o build/base.apk -I "$AJAR" \
   --manifest app/src/main/AndroidManifest.xml \
-  -A build/assets-lite -0 zip -R build/res.zip --auto-add-overlay
+  -A build/assets-lite -0 zip -R build/res.zip --auto-add-overlay \
+  --java build/gen
 
 echo '[3/7] javac'
-find app/src/main/java -name '*.java' | sort > build/sources.txt
+find app/src/main/java build/gen -name '*.java' | sort > build/sources.txt
 javac -source 8 -target 8 -encoding UTF-8 -classpath "$AJAR:app/libs/sherpa-onnx-2.0.4.jar:app/libs/kotlin-stdlib-1.9.24.jar:app/libs/vosk-android-0.3.75.jar:app/libs/jna-5.13.0.jar:app/libs/onnxruntime-android-1.28.0.jar" \
   -d build/classes @build/sources.txt > build/javac.log 2>&1 || { cat build/javac.log; exit 1; }
 grep -vE 'bootstrap class path|source value 8|target value 8' build/javac.log || true
