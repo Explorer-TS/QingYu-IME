@@ -64,17 +64,17 @@ public final class KeyboardPreviewActivity extends Activity {
         topScroll.setVerticalScrollBarEnabled(false);
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.VERTICAL);
+        top.setPadding(dp(20), dp(22), dp(20), dp(10));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(18), dp(14), dp(18), dp(6));
 
         TextView title = new TextView(this);
         title.setText("键盘高度预览");
-        title.setTextSize(20f);
+        title.setTextSize(28f);
         title.setTextColor(p.text);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         header.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -82,44 +82,64 @@ public final class KeyboardPreviewActivity extends Activity {
         close.setText("完成");
         close.setAllCaps(false);
         close.setTextSize(13f);
+        close.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         close.setTextColor(p.primaryButtonText);
-        close.setBackground(rounded(p.primaryButtonBg, 0, 8f));
+        close.setBackground(rounded(p.primaryButtonBg, 0, 10f));
+        close.setMinWidth(0);
+        close.setMinimumWidth(0);
+        close.setMinHeight(0);
+        close.setMinimumHeight(0);
+        close.setPadding(0, 0, 0, 0);
+        close.setStateListAnimator(null);
         close.setOnClickListener(v -> finish());
         header.addView(close, new LinearLayout.LayoutParams(dp(72), dp(38)));
         top.addView(header);
 
         TextView note = new TextView(this);
-        note.setText("竖屏和横屏的高度分别保存、互不影响。拖动滑块时，下面的键盘会按当前方向的实际高度实时变化。");
-        note.setTextSize(12.5f);
+        note.setText("竖屏与横屏分别保存，拖动滑块即时预览。");
+        note.setTextSize(13f);
         note.setTextColor(p.subText);
-        note.setLineSpacing(dp(1), 1.12f);
-        note.setPadding(dp(18), 0, dp(18), dp(8));
+        note.setLineSpacing(dp(1), 1.18f);
+        note.setPadding(0, dp(8), 0, dp(16));
         top.addView(note);
 
-        LinearLayout orientationRow = new LinearLayout(this);
-        orientationRow.setOrientation(LinearLayout.HORIZONTAL);
-        orientationRow.setGravity(Gravity.CENTER_VERTICAL);
-        orientationRow.setPadding(dp(18), 0, dp(18), dp(4));
+        LinearLayout orientationCard = new LinearLayout(this);
+        orientationCard.setOrientation(LinearLayout.HORIZONTAL);
+        orientationCard.setGravity(Gravity.CENTER_VERTICAL);
+        orientationCard.setBackground(rounded(p.cardBg, p.cardStroke, 14f));
+        orientationCard.setPadding(dp(16), dp(10), dp(12), dp(10));
+        orientationCard.setMinimumHeight(dp(58));
         TextView orientationLabel = new TextView(this);
         orientationLabel.setText("预览方向");
-        orientationLabel.setTextSize(12.5f);
-        orientationLabel.setTextColor(p.subText);
-        orientationRow.addView(orientationLabel, new LinearLayout.LayoutParams(0,
+        orientationLabel.setTextSize(14.5f);
+        orientationLabel.setTextColor(p.text);
+        orientationCard.addView(orientationLabel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout segment = new LinearLayout(this);
+        segment.setOrientation(LinearLayout.HORIZONTAL);
+        segment.setBackground(rounded(p.chipBg, 0, 10f));
+        segment.setPadding(dp(3), dp(3), dp(3), dp(3));
         Button portraitButton = orientationButton("竖屏", !previewLandscape,
                 () -> requestPreviewOrientation(false));
         Button landscapeButton = orientationButton("横屏", previewLandscape,
                 () -> requestPreviewOrientation(true));
-        orientationRow.addView(portraitButton, new LinearLayout.LayoutParams(dp(66), dp(34)));
-        LinearLayout.LayoutParams landscapeLp = new LinearLayout.LayoutParams(dp(66), dp(34));
-        landscapeLp.leftMargin = dp(6);
-        orientationRow.addView(landscapeButton, landscapeLp);
-        top.addView(orientationRow);
+        segment.addView(portraitButton, new LinearLayout.LayoutParams(dp(60), dp(36)));
+        LinearLayout.LayoutParams landscapeLp = new LinearLayout.LayoutParams(dp(60), dp(36));
+        landscapeLp.leftMargin = dp(3);
+        segment.addView(landscapeButton, landscapeLp);
+        orientationCard.addView(segment);
+        top.addView(orientationCard, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout heightCard = new LinearLayout(this);
+        heightCard.setOrientation(LinearLayout.VERTICAL);
+        heightCard.setBackground(rounded(p.cardBg, p.cardStroke, 14f));
+        heightCard.setPadding(dp(16), dp(14), dp(16), dp(8));
 
         LinearLayout valueRow = new LinearLayout(this);
         valueRow.setOrientation(LinearLayout.HORIZONTAL);
         valueRow.setGravity(Gravity.CENTER_VERTICAL);
-        valueRow.setPadding(dp(18), dp(4), dp(18), 0);
         TextView label = new TextView(this);
         label.setText(previewLandscape ? "横屏键盘高度" : "竖屏键盘高度");
         label.setTextSize(14.5f);
@@ -129,8 +149,9 @@ public final class KeyboardPreviewActivity extends Activity {
         percentView = new TextView(this);
         percentView.setTextSize(14f);
         percentView.setTextColor(p.accent);
+        percentView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         valueRow.addView(percentView);
-        top.addView(valueRow);
+        heightCard.addView(valueRow);
 
         final SeekBar seek = new SeekBar(this);
         seek.setMax((Prefs.maxHeight(previewLandscape) - Prefs.minHeight(previewLandscape))
@@ -142,9 +163,15 @@ public final class KeyboardPreviewActivity extends Activity {
         seek.setThumbTintList(ColorStateList.valueOf(p.accent));
         seek.setProgressBackgroundTintList(ColorStateList.valueOf(p.divider));
         seek.setContentDescription(previewLandscape ? "横屏键盘高度" : "竖屏键盘高度");
-        seek.setPadding(dp(18), 0, dp(18), 0);
-        top.addView(seek, new LinearLayout.LayoutParams(
+        seek.setPadding(0, dp(4), 0, 0);
+        heightCard.addView(seek, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout.LayoutParams heightLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        heightLp.topMargin = dp(12);
+        top.addView(heightCard, heightLp);
+
         topScroll.addView(top, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(topScroll, new LinearLayout.LayoutParams(
@@ -152,10 +179,10 @@ public final class KeyboardPreviewActivity extends Activity {
 
         TextView previewLabel = new TextView(this);
         previewLabel.setText("实际键盘大小预览");
-        previewLabel.setTextSize(11.5f);
+        previewLabel.setTextSize(12f);
         previewLabel.setTextColor(p.hintText);
         previewLabel.setGravity(Gravity.CENTER);
-        previewLabel.setPadding(0, dp(4), 0, dp(2));
+        previewLabel.setPadding(0, dp(10), 0, dp(6));
         root.addView(previewLabel);
 
         preview = new ImeView(this, p);
@@ -196,11 +223,16 @@ public final class KeyboardPreviewActivity extends Activity {
         button.setText(text);
         button.setAllCaps(false);
         button.setTextSize(12.5f);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         button.setMinWidth(0);
         button.setMinimumWidth(0);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
         button.setPadding(0, 0, 0, 0);
+        button.setGravity(Gravity.CENTER);
         button.setTextColor(selected ? p.primaryButtonText : p.chipText);
-        button.setBackground(rounded(selected ? p.primaryButtonBg : p.chipBg, 0, 8f));
+        button.setBackground(rounded(selected ? p.primaryButtonBg : 0x00000000, 0, 8f));
+        button.setStateListAnimator(null);
         button.setOnClickListener(v -> action.run());
         return button;
     }

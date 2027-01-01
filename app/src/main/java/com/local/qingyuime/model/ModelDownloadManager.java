@@ -18,6 +18,9 @@ public final class ModelDownloadManager {
         void onModelProgress(String modelId, String stage, int percent);
 
         void onModelFinished(String modelId, boolean success, String error);
+
+        default void onModelCancelled(String modelId) {
+        }
     }
 
     public static final class State {
@@ -43,6 +46,7 @@ public final class ModelDownloadManager {
     private final Map<String, String> stages = new HashMap<>();
     private final Map<String, Integer> percents = new HashMap<>();
     private final Map<String, String> errors = new HashMap<>();
+    private final Set<String> cancelRequests = new HashSet<>();
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
 
     private ModelDownloadManager(Context context) {
@@ -81,40 +85,78 @@ public final class ModelDownloadManager {
             stages.put(model.id, "等待中");
             percents.put(model.id, 0);
             errors.remove(model.id);
+            cancelRequests.remove(model.id);
         }
         notifyProgress(model.id, "等待中", 0);
         executor.execute(() -> runDownload(model));
     }
 
+    /** Requests cancellation of a queued or active download. */
+    public boolean cancel(String modelId) {
+        if (modelId == null) return false;
+        int percent = 0;
+        synchronized (this) {
+            if (!busy.contains(modelId)) return false;
+            if (!cancelRequests.add(modelId)) return true;
+            stages.put(modelId, "取消中");
+            percent = percents.containsKey(modelId) ? percents.get(modelId) : 0;
+        }
+        notifyProgress(modelId, "取消中", percent);
+        return true;
+    }
+
+    private boolean isCancelRequested(String modelId) {
+        synchronized (this) {
+            return cancelRequests.contains(modelId);
+        }
+    }
+
+    private void cleanup(String modelId) {
+        synchronized (this) {
+            busy.remove(modelId);
+            stages.remove(modelId);
+            percents.remove(modelId);
+            cancelRequests.remove(modelId);
+        }
+    }
+
     private void runDownload(OfflineModel model) {
+        if (isCancelRequested(model.id)) {
+            cleanup(model.id);
+            notifyCancelled(model.id);
+            return;
+        }
         synchronized (this) {
             stages.put(model.id, "准备中");
         }
         try {
             ModelStore.install(context, model, (stage, percent, downloaded, total) -> {
                 synchronized (ModelDownloadManager.this) {
+                    if (cancelRequests.contains(model.id)) return;
                     stages.put(model.id, stage);
                     percents.put(model.id, Math.max(0, Math.min(100, percent)));
                 }
                 notifyProgress(model.id, stage, Math.max(0, Math.min(100, percent)));
-            });
+            }, () -> isCancelRequested(model.id));
+            cleanup(model.id);
             synchronized (this) {
-                busy.remove(model.id);
-                stages.remove(model.id);
-                percents.remove(model.id);
                 errors.remove(model.id);
             }
             notifyFinished(model.id, true, null);
         } catch (Throwable t) {
-            String message = t.getMessage();
-            if (message == null || message.isEmpty()) message = t.getClass().getSimpleName();
-            synchronized (this) {
-                busy.remove(model.id);
-                stages.remove(model.id);
-                percents.remove(model.id);
-                errors.put(model.id, message);
+            boolean cancelled = isCancelRequested(model.id)
+                    || t instanceof ModelStore.CancelledException;
+            cleanup(model.id);
+            if (cancelled) {
+                notifyCancelled(model.id);
+            } else {
+                String message = t.getMessage();
+                if (message == null || message.isEmpty()) message = t.getClass().getSimpleName();
+                synchronized (this) {
+                    errors.put(model.id, message);
+                }
+                notifyFinished(model.id, false, message);
             }
-            notifyFinished(model.id, false, message);
         }
     }
 
@@ -127,6 +169,12 @@ public final class ModelDownloadManager {
     private void notifyFinished(String modelId, boolean success, String error) {
         main.post(() -> {
             for (Listener l : listeners) l.onModelFinished(modelId, success, error);
+        });
+    }
+
+    private void notifyCancelled(String modelId) {
+        main.post(() -> {
+            for (Listener l : listeners) l.onModelCancelled(modelId);
         });
     }
 }

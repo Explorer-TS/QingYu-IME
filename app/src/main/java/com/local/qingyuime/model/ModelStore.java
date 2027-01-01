@@ -25,6 +25,16 @@ public final class ModelStore {
         void onProgress(String stage, int percent, long downloaded, long total);
     }
 
+    public interface Cancel {
+        boolean isCancelled();
+    }
+
+    public static final class CancelledException extends IOException {
+        CancelledException() {
+            super("已取消下载");
+        }
+    }
+
     private static final String BASE_DIR = "model_store";
     private static final String VOICE_DIR = "voice";
     private static final String TRANSLATION_DIR = "translation";
@@ -60,7 +70,24 @@ public final class ModelStore {
     public static boolean isInstalled(Context context, OfflineModel model) {
         if (model.bundled) return true;
         File dir = modelDir(context, model);
+        if (isFileListPack(model)) {
+            // File-list packs (currently only tinyasr-base) have no zip and
+            // therefore no .complete marker: every catalog file, at its exact
+            // expected size, is the installation proof.
+            for (OfflineModel.FileSpec spec : model.files) {
+                File file = new File(dir, spec.relativePath);
+                if (!file.isFile()) return false;
+                if (spec.bytes > 0 && file.length() != spec.bytes) return false;
+            }
+            return true;
+        }
         return new File(dir, COMPLETE).isFile();
+    }
+
+    /** A pack distributed as individual FileSpec downloads instead of one zip. */
+    private static boolean isFileListPack(OfflineModel model) {
+        return model != null && model.kind == OfflineModel.Kind.PACK
+                && model.zipUrl == null && model.files != null && !model.files.isEmpty();
     }
 
     public static void delete(Context context, OfflineModel model) {
@@ -70,44 +97,57 @@ public final class ModelStore {
 
     public static void install(Context context, OfflineModel model, Progress progress)
             throws IOException {
+        install(context, model, progress, null);
+    }
+
+    public static void install(Context context, OfflineModel model, Progress progress,
+                               Cancel cancel) throws IOException {
+        checkCancelled(cancel);
         if (model == null) throw new IOException("模型不存在");
         if (model.bundled) return;
-        if (model.kind == OfflineModel.Kind.TRANSLATION) {
-            installTranslation(context, model, progress);
+        if (model.kind == OfflineModel.Kind.TRANSLATION || isFileListPack(model)) {
+            installFiles(context, model, progress, cancel);
         } else {
-            installZipModel(context, model, progress);
+            installZipModel(context, model, progress, cancel);
         }
     }
 
-    private static void installZipModel(Context context, OfflineModel model, Progress progress)
+    private static void installZipModel(Context context, OfflineModel model, Progress progress,
+                                       Cancel cancel)
             throws IOException {
         File downloads = new File(baseDir(context), DOWNLOAD_DIR);
         ensureDir(downloads);
         File zip = new File(downloads, model.id + ".zip.part");
-        downloadWithFallback(new String[]{
-                        resolvePackUrl(context, model.zipUrl),
-                        resolvePackUrl(context, model.zipFallbackUrl)},
-                zip, 0L, model.bytes, "下载", progress, model.sha256);
-        if (progress != null) progress.onProgress("解压", 100, model.bytes, model.bytes);
-        File parent = new File(baseDir(context),
-                model.kind == OfflineModel.Kind.PACK ? PACK_DIR : VOICE_DIR);
-        ensureDir(parent);
-        File target = new File(parent, model.id);
-        File tmp = new File(parent, model.id + ".tmp");
-        deleteRecursively(tmp);
-        deleteRecursively(target);
-        ensureDir(tmp);
         try {
-            extractVoiceZip(zip, tmp);
-            writeComplete(tmp);
-            moveDir(tmp, target);
-        } finally {
+            downloadWithFallback(new String[]{
+                            resolvePackUrl(context, model.zipUrl),
+                            resolvePackUrl(context, model.zipFallbackUrl)},
+                    zip, 0L, model.bytes, "下载", progress, model.sha256, cancel);
+            checkCancelled(cancel);
+            if (progress != null) progress.onProgress("解压", 100, model.bytes, model.bytes);
+            File parent = new File(baseDir(context),
+                    model.kind == OfflineModel.Kind.PACK ? PACK_DIR : VOICE_DIR);
+            ensureDir(parent);
+            File target = new File(parent, model.id);
+            File tmp = new File(parent, model.id + ".tmp");
             deleteRecursively(tmp);
+            deleteRecursively(target);
+            ensureDir(tmp);
+            try {
+                extractVoiceZip(zip, tmp, cancel);
+                checkCancelled(cancel);
+                writeComplete(tmp);
+                moveDir(tmp, target);
+            } finally {
+                deleteRecursively(tmp);
+            }
+        } finally {
             zip.delete();
         }
     }
 
-    private static void installTranslation(Context context, OfflineModel model, Progress progress)
+    private static void installFiles(Context context, OfflineModel model, Progress progress,
+                                     Cancel cancel)
             throws IOException {
         File downloads = new File(baseDir(context), DOWNLOAD_DIR);
         ensureDir(downloads);
@@ -118,18 +158,20 @@ public final class ModelStore {
         long downloaded = 0L;
         try {
             for (OfflineModel.FileSpec spec : model.files) {
+                checkCancelled(cancel);
                 File dest = new File(tmp, spec.relativePath);
                 ensureDir(dest.getParentFile());
                 downloadWithFallback(new String[]{spec.url, spec.fallbackUrl},
-                        dest, downloaded, total, "下载", progress, null);
+                        dest, downloaded, total, "下载", progress, null, cancel);
                 downloaded += Math.max(1L, spec.bytes);
                 if (progress != null) {
                     int pct = (int) Math.min(100L, downloaded * 100L / total);
                     progress.onProgress("下载", pct, downloaded, total);
                 }
             }
+            checkCancelled(cancel);
             writeComplete(tmp);
-            File target = translationDir(context, model);
+            File target = modelDir(context, model);
             deleteRecursively(target);
             moveDir(tmp, target);
         } finally {
@@ -163,15 +205,16 @@ public final class ModelStore {
     private static void downloadWithFallback(String[] urls, File dest,
                                              long baseDownloaded, long total,
                                              String stage, Progress progress,
-                                             String expectedSha256)
+                                             String expectedSha256, Cancel cancel)
             throws IOException {
         IOException last = null;
         for (String url : urls) {
+            checkCancelled(cancel);
             if (url == null || url.isEmpty()) continue;
             try {
                 File parent = dest.getParentFile();
                 if (parent != null) ensureDir(parent);
-                downloadOne(url, dest, baseDownloaded, total, stage, progress);
+                downloadOne(url, dest, baseDownloaded, total, stage, progress, cancel);
                 if (expectedSha256 != null && !expectedSha256.isEmpty()) {
                     String actual = sha256(dest);
                     if (!expectedSha256.equalsIgnoreCase(actual)) {
@@ -181,6 +224,8 @@ public final class ModelStore {
                 }
                 return;
             } catch (IOException e) {
+                if (e instanceof CancelledException) throw e;
+                checkCancelled(cancel);
                 last = e;
                 dest.delete();
             }
@@ -190,10 +235,13 @@ public final class ModelStore {
 
     private static void downloadOne(String urlText, File dest,
                                     long baseDownloaded, long total,
-                                    String stage, Progress progress) throws IOException {
+                                    String stage, Progress progress, Cancel cancel)
+            throws IOException {
         HttpURLConnection connection = null;
         try {
+            checkCancelled(cancel);
             connection = openFollowingRedirects(urlText);
+            checkCancelled(cancel);
             int code = connection.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) {
                 throw new IOException("HTTP " + code + "：" + urlText);
@@ -207,6 +255,7 @@ public final class ModelStore {
                 int n;
                 long lastReport = 0L;
                 while ((n = in.read(buffer)) != -1) {
+                    checkCancelled(cancel);
                     out.write(buffer, 0, n);
                     before += n;
                     long now = System.currentTimeMillis();
@@ -258,7 +307,7 @@ public final class ModelStore {
         throw new IOException("重定向次数过多");
     }
 
-    private static void extractVoiceZip(File zip, File target) throws IOException {
+    private static void extractVoiceZip(File zip, File target, Cancel cancel) throws IOException {
         String stripPrefix = null;
         ZipInputStream in = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip)));
         try {
@@ -266,6 +315,7 @@ public final class ModelStore {
             boolean first = true;
             byte[] buffer = new byte[64 * 1024];
             while ((entry = in.getNextEntry()) != null) {
+                checkCancelled(cancel);
                 String name = entry.getName();
                 if (first) {
                     first = false;
@@ -294,6 +344,7 @@ public final class ModelStore {
                             new FileOutputStream(outFile))) {
                         int n;
                         while ((n = in.read(buffer)) != -1) {
+                            checkCancelled(cancel);
                             out.write(buffer, 0, n);
                         }
                     }
@@ -302,6 +353,10 @@ public final class ModelStore {
         } finally {
             in.close();
         }
+    }
+
+    private static void checkCancelled(Cancel cancel) throws CancelledException {
+        if (cancel != null && cancel.isCancelled()) throw new CancelledException();
     }
 
     private static void writeComplete(File dir) throws IOException {

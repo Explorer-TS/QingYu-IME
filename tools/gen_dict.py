@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """从 jieba 频率词典、THUOCL、新华词表、补充常用词和 pypinyin 生成离线词库。输出 gzip 压缩 TSV。"""
-import gzip, os, re, sys
+import gzip, os, re, sys, math
 from collections import defaultdict
 import jieba
 from pypinyin import pinyin, Style
@@ -45,6 +45,39 @@ def flatten_readings(items):
             if r:
                 out.append(r)
     return out
+
+
+def explicit_tone(word):
+    """Space-separated tone readings for explicit-pinyin mixed terms."""
+    out = []
+    i = 0
+    n = len(word)
+    while i < n:
+        ch = word[i]
+        if '\u4e00' <= ch <= '\u9fff':
+            j = i
+            while j < n and '\u4e00' <= word[j] <= '\u9fff':
+                j += 1
+            for item in pinyin(word[i:j], style=Style.TONE,
+                               heteronym=False, errors='ignore'):
+                if item and item[0]:
+                    out.append(item[0])
+            i = j
+        elif ch.isascii() and ch.isalpha():
+            j = i
+            while j < n and word[j].isascii() and word[j].isalpha():
+                j += 1
+            out.append(word[i:j].lower())
+            i = j
+        elif ch.isdigit():
+            j = i
+            while j < n and word[j].isdigit():
+                j += 1
+            out.append(word[i:j])
+            i = j
+        else:
+            i += 1
+    return ' '.join(out)
 
 
 for ch, freq in chars:
@@ -178,6 +211,11 @@ TONE_OVERRIDES = {
     # place names with non-default readings added by the THUOCL place list
     '上都': 'shàng dū', '都匀': 'dū yún',
     '公安分局': 'gōng ān fēn jú',
+    # conversational phrases added in 4.6.0; 谁 is usually typed as shei here.
+    '你找谁': 'nǐ zhǎo shéi',
+    '你是谁啊': 'nǐ shì shéi a',
+    '谁呀': 'shéi ya',
+    '谁啊': 'shéi a',
 }
 
 word_dict = {w: f for w, f in words}
@@ -277,6 +315,11 @@ for name, min_df, scale in THUOCL_EXTRA:
 # 本项目自行整理的现代常用词（Apache-2.0）：补齐旧词库缺少的现代生活、工作、
 # 学习、数码、出行、购物、网络用语等词汇。允许提高已有低频词的频率以改善排序。
 COMMON_EXTRA = os.path.join(os.path.dirname(__file__), 'common-extra-words.txt')
+# 短语词条（第三列为 p）只用于整词候选和整句分词，不进入相邻字/简拼索引，
+# 避免大量短语把“你→好”等常见联想挤出候选栏。
+phrase_words = set()
+LATIN_PINYIN = {}
+EXPLICIT_PINYIN = {}
 common_extra_new = 0
 common_extra_boosted = 0
 if os.path.exists(COMMON_EXTRA):
@@ -297,13 +340,67 @@ if os.path.exists(COMMON_EXTRA):
                 continue
             if freq <= 0:
                 continue
+            phrase_flag = len(parts) >= 3 and parts[2].strip().lower() in ('1', 'p', 'phrase')
             old = word_dict.get(w, 0)
             if freq > old:
                 word_dict[w] = freq
                 if old == 0:
                     common_extra_new += 1
+                    if phrase_flag:
+                        phrase_words.add(w)
                 else:
                     common_extra_boosted += 1
+
+# 4.12.0 追加的一批现代常用词（本项目筛选整理，Apache-2.0）。
+COMMON_EXTRA_412 = os.path.join(os.path.dirname(__file__), 'common-extra-words-4.12.txt')
+common_extra_412_new = 0
+if os.path.exists(COMMON_EXTRA_412):
+    with open(COMMON_EXTRA_412, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 8):
+                continue
+            try:
+                freq = int(parts[1])
+            except ValueError:
+                continue
+            if freq <= 0:
+                continue
+            if w not in word_dict:
+                word_dict[w] = freq
+                common_extra_412_new += 1
+
+# 古典名句/名篇片段（公共领域原文；格式：名句<TAB>词频）。只补缺失词条，
+# 不覆盖旧词频；全部作为短语词条，避免进入相邻字/简拼索引。
+CLASSICAL_QUOTES = os.path.join(OUT_DIR, 'classical-quotes.txt')
+classical_quote_new = 0
+if os.path.exists(CLASSICAL_QUOTES):
+    with open(CLASSICAL_QUOTES, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 20):
+                continue
+            try:
+                freq = int(parts[1])
+            except ValueError:
+                continue
+            if freq <= 0 or w in word_dict:
+                continue
+            word_dict[w] = freq
+            phrase_words.add(w)
+            classical_quote_new += 1
 
 # OpenSubtitles 中文口语词频表（MIT）筛出的常用新词：只补现有词库没有的词。
 FREQ_EXTRA = os.path.join(os.path.dirname(__file__), 'freq-extra-words.txt')
@@ -354,22 +451,209 @@ if os.path.exists(WUHGIT_EXTRA):
             word_dict[w] = max(20, min(30000, freq))
             wuhgit_extra_new += 1
 
+# 常用短语组合（本项目自行整理，Apache-2.0）：由 tools/gen_phrase_words.py
+# 生成的问候、日常对话、时间+动作等 2-8 字短语；只补缺失，不覆盖旧词频。
+PHRASE_EXTRA = os.path.join(os.path.dirname(__file__), 'phrase-extra-words.txt')
+phrase_extra_new = 0
+if os.path.exists(PHRASE_EXTRA):
+    with open(PHRASE_EXTRA, encoding='utf-8') as f:
+        for line in f:
+            line = line.rstrip('\n')
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 8) or w in word_dict:
+                continue
+            try:
+                freq = int(parts[1])
+            except ValueError:
+                continue
+            if freq <= 0:
+                continue
+            word_dict[w] = max(20, min(30000, freq))
+            phrase_words.add(w)
+            phrase_extra_new += 1
+
+# 4.12.2 中文网络流行语（dsh-net-slang 1.2.2，MIT）。只取中文词条/中文别名，
+# 全部作为短语词条；超长网络句也可以整串精确匹配，但不进入相邻字/简拼索引。
+NET_SLANG = os.path.join(os.path.dirname(__file__), 'net-slang-4.12.2.txt')
+net_slang_new = 0
+if os.path.exists(NET_SLANG):
+    with open(NET_SLANG, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 20):
+                continue
+            try:
+                freq = int(parts[1])
+            except ValueError:
+                continue
+            if freq <= 0 or w in word_dict:
+                continue
+            word_dict[w] = freq
+            phrase_words.add(w)
+            net_slang_new += 1
+
+# 4.12.2 中文粗口/生活口语补充（本项目整理，Apache-2.0）。
+PROFANITY = os.path.join(os.path.dirname(__file__), 'profanity-4.12.2.txt')
+profanity_new = 0
+if os.path.exists(PROFANITY):
+    with open(PROFANITY, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 20):
+                continue
+            try:
+                freq = int(parts[1])
+            except ValueError:
+                continue
+            if freq <= 0 or w in word_dict:
+                continue
+            word_dict[w] = freq
+            phrase_words.add(w)
+            profanity_new += 1
+
+# 4.12.2 纯字母网络缩写（yyds/xswl/awsl 等）：输入同一串小写字母时精确出现。
+NET_ABBR = os.path.join(os.path.dirname(__file__), 'net-abbr-4.12.2.txt')
+net_abbr_new = 0
+if os.path.exists(NET_ABBR):
+    with open(NET_ABBR, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip().lower()
+            if not ASCII.match(w) or not (2 <= len(w) <= 8):
+                continue
+            try:
+                freq = int(parts[1])
+            except ValueError:
+                continue
+            if freq <= 0 or w in word_dict:
+                continue
+            word_dict[w] = freq
+            phrase_words.add(w)
+            LATIN_PINYIN[w] = w
+            net_abbr_new += 1
+
+# 4.12.3 按年份补齐的剩余网络词条（含标点/中英混合/数字，来自 dsh-net-slang 1.2.2）。
+# 这些词的整串拼音不能只靠 pypinyin 生成（会丢英文/数字或选错多音字），
+# 因此源文件直接提供拼音键；候选词仍保留原样的标点/英文/数字。
+NET_CHRONO = os.path.join(os.path.dirname(__file__), 'net-slang-chrono-4.12.3.txt')
+net_chrono_new = 0
+if os.path.exists(NET_CHRONO):
+    with open(NET_CHRONO, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 3:
+                continue
+            w = parts[0].strip()
+            py = parts[1].strip().lower()
+            if not w or not ASCII.match(py):
+                continue
+            try:
+                freq = int(parts[2])
+            except ValueError:
+                continue
+            if freq <= 0 or w in word_dict:
+                continue
+            word_dict[w] = freq
+            phrase_words.add(w)
+            EXPLICIT_PINYIN[w] = py
+            net_chrono_new += 1
+
+# 4.13.0 分类缺口补充（App/品牌、汽车、银行金融、法律、医疗、教育、工作、
+# 旅行、餐饮、运动、娱乐等；本项目筛选整理）。只补缺失，全部作为短语。
+CATEGORY_GAP = os.path.join(os.path.dirname(__file__), 'category-gap-4.13.0.txt')
+category_gap_new = 0
+if os.path.exists(CATEGORY_GAP):
+    with open(CATEGORY_GAP, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split('\t')
+            if len(parts) < 2:
+                continue
+            w = parts[0].strip()
+            if not CJK.match(w) or not (2 <= len(w) <= 8):
+                continue
+            try:
+                freq = int(parts[1])
+            except ValueError:
+                continue
+            if freq <= 0 or w in word_dict:
+                continue
+            word_dict[w] = freq
+            phrase_words.add(w)
+            category_gap_new += 1
+
+# Down-rank rare/proper-name glyphs (e.g. 銆, 鄂) that jieba gives high
+# standalone counts; normal characters keep their familiar jieba ordering.
+char_pos = {w: pos for w, f, pos in entries if len(w) == 1}
+char_usage = defaultdict(float)
+for w, f in word_dict.items():
+    if len(w) >= 2 and CJK.match(w):
+        for ch in set(w):
+            char_usage[ch] += math.log1p(f)
+for r, lst in list(char_by_pinyin.items()):
+    ranked = []
+    for ch, freq, primary, tone in lst:
+        pos = char_pos.get(ch, '')
+        rare = (pos.startswith(('nr', 'ns', 'nz', 'nt'))
+                or pos in ('zg', 'x'))
+        usage = char_usage.get(ch, 0.0)
+        # Only demote rare/proper-name glyphs with little real word usage;
+        # common name/dynasty characters such as 唐/王 keep their normal rank.
+        effective = int(round(usage)) if rare and usage < 500 else freq
+        ranked.append((ch, max(1, effective), primary, tone))
+    ranked.sort(key=lambda x: (-int(x[2]), -x[1]))
+    char_by_pinyin[r] = ranked
+
 words = sorted(word_dict.items(), key=lambda x: -x[1])
 word_rows = []
 for w, freq in words:
-    try:
-        py = pinyin(w, style=Style.NORMAL, heteronym=False, errors='ignore')
-        r = ''.join(x[0] for x in py).replace('ü', 'v').lower()
-        tone_parts = flatten_readings(pinyin(w, style=Style.TONE, heteronym=False, errors='ignore'))
-        tone = ' '.join(tone_parts)
-        if w in TONE_OVERRIDES:
-            tone = TONE_OVERRIDES[w]
-            # Base pinyin must follow the override too (e.g. 重置 chóng zhì
-            # must be indexed under "chongzhi", not "zhongzhi").
-            r = ''.join(to_normal(part).replace('u:', 'v').lower()
-                        for part in tone.split())
-    except Exception:
-        continue
+    if w in LATIN_PINYIN:
+        r = LATIN_PINYIN[w]
+        tone = r
+    elif w in EXPLICIT_PINYIN:
+        r = EXPLICIT_PINYIN[w]
+        tone = explicit_tone(w) or r
+    else:
+        try:
+            py = pinyin(w, style=Style.NORMAL, heteronym=False, errors='ignore')
+            r = ''.join(x[0] for x in py).replace('ü', 'v').lower()
+            tone_parts = flatten_readings(pinyin(w, style=Style.TONE, heteronym=False, errors='ignore'))
+            tone = ' '.join(tone_parts)
+            if w in TONE_OVERRIDES:
+                tone = TONE_OVERRIDES[w]
+                # Base pinyin must follow the override too (e.g. 重置 chóng zhì
+                # must be indexed under "chongzhi", not "zhongzhi").
+                r = ''.join(to_normal(part).replace('u:', 'v').lower()
+                            for part in tone.split())
+        except Exception:
+            continue
     if not ASCII.match(r):
         continue
     word_rows.append((w, r, freq, tone))
@@ -379,14 +663,20 @@ with gzip.open(os.path.join(OUT_DIR, 'chars.tsv.gz'), 'wt', encoding='utf-8', co
         f.write(r + '\t' + ' '.join(f'{ch}:{freq}:{int(primary)}:{tone}' for ch, freq, primary, tone in char_by_pinyin[r]) + '\n')
 with gzip.open(os.path.join(OUT_DIR, 'words.tsv.gz'), 'wt', encoding='utf-8', compresslevel=9) as f:
     for w, r, freq, tone in word_rows:
-        f.write(f'{w}\t{r}\t{freq}\t{tone}\n')
+        suffix = '\t1' if w in phrase_words else ''
+        f.write(f'{w}\t{r}\t{freq}\t{tone}{suffix}\n')
 
 # 简单统计
 print('chars', len(chars), 'pinyin_keys', len(char_by_pinyin), 'word_rows', len(word_rows))
 print('jieba_extra_added', jieba_extra_added)
 print('thuocl_extra_added', thuocl_extra_added)
 print('common_extra_new', common_extra_new, 'common_extra_boosted', common_extra_boosted)
+print('common_extra_412_new', common_extra_412_new, 'classical_quote_new', classical_quote_new)
+print('net_slang_new', net_slang_new, 'profanity_new', profanity_new, 'net_abbr_new', net_abbr_new)
+print('net_chrono_new', net_chrono_new)
+print('category_gap_new', category_gap_new)
 print('freq_extra_new', freq_extra_new, 'wuhgit_extra_new', wuhgit_extra_new)
+print('phrase_extra_new', phrase_extra_new)
 for p in ['ni','hao','wo','shi','xian','nihao','nihaoma','lv','nv']:
     print(p, [x[0] for x in char_by_pinyin.get(p, [])[:8]])
 print('assets:')

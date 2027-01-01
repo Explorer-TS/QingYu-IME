@@ -3,6 +3,7 @@ package com.local.qingyuime.ime;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.HapticFeedbackConstants;
@@ -24,6 +25,7 @@ public final class EmojiPanelView extends View {
     private final RectF tabRect = new RectF();
     private final RectF backRect = new RectF();
     private final RectF deleteRect = new RectF();
+    private final Path clipPath = new Path();
 
     private InputCallbacks callbacks;
     private UiPalette palette = UiPalette.LIGHT;
@@ -118,6 +120,13 @@ public final class EmojiPanelView extends View {
         float density = getResources().getDisplayMetrics().scaledDensity;
         textPaint.setTextSize(19f * density * heightScale);
         textPaint.setColor(palette.text);
+        // Keep scrolling emoji rows inside the rounded grid card; otherwise a
+        // partially visible row paints over the category tabs above and the
+        // action row below instead of appearing/disappearing at the grid edge.
+        clipPath.reset();
+        clipPath.addRoundRect(gridRect, radius, radius, Path.Direction.CW);
+        canvas.save();
+        canvas.clipPath(clipPath);
         float top = gridRect.top - scrollY;
         for (int i = 0; i < EmojiCatalog.EMOJIS.length; i++) {
             if (EmojiCatalog.EMOJIS[i].isEmpty()) continue;
@@ -138,6 +147,7 @@ public final class EmojiPanelView extends View {
             RectF cell = new RectF(x, y, x + cellWidth, y + cellHeight);
             drawCentered(canvas, EmojiCatalog.EMOJIS[i], cell, textPaint);
         }
+        canvas.restore();
 
         drawCategoryTabs(canvas);
 

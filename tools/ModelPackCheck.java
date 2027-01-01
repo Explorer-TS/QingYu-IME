@@ -31,8 +31,10 @@ public final class ModelPackCheck {
         check(sense != null && sense.sha256 != null && sense.sha256.length() == 64,
                 "SenseVoice pack SHA-256");
 
-        check(ModelCatalog.packModels().size() == 1,
-                "only the voice base pack is in the core-pack list");
+        check(ModelCatalog.packModels().size() == 2
+                        && ModelCatalog.tinyAsrBase() != null
+                        && "tinyasr-base".equals(ModelCatalog.tinyAsrBase().id),
+                "voice base and TinyASR base are the two optional base packs");
         System.out.println(failed == 0 ? "MODEL PACK ALL PASS" : "MODEL PACK FAIL " + failed);
         if (failed != 0) System.exit(1);
     }

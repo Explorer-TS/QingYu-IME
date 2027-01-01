@@ -14,6 +14,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
+import com.local.qingyuime.Prefs;
 import com.local.qingyuime.UiPalette;
 
 import java.util.ArrayList;
@@ -1232,8 +1233,10 @@ public final class KeyboardView extends View {
                         clearTimers();
                         activeKey.pressed = false;
                         invalidate();
-                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                        if (callbacks != null) callbacks.onHideKeyboard();
+                        if (Prefs.isSwipeDownHideEnabled(getContext())) {
+                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                            if (callbacks != null) callbacks.onHideKeyboard();
+                        }
                         return true;
                     }
                 }
@@ -1245,6 +1248,7 @@ public final class KeyboardView extends View {
                     float dx = lastTouchX - downX;
                     float threshold = Math.max(28f * density, 20f * density * heightScale);
                     if (up > threshold && up > Math.abs(dx) * 1.2f) {
+                        if (!Prefs.isDeleteSwipeUpEnabled(getContext())) return true;
                         backspaceClearTriggered = true;
                         clearTimers();
                         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);

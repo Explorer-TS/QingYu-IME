@@ -1,12 +1,12 @@
 package com.local.qingyuime;
 
 import android.app.Activity;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -42,6 +42,8 @@ public final class OnboardingActivity extends Activity {
     private final List<ChineseLayout> modeOrder = new ArrayList<>();
     private final Set<ChineseLayout> enabledModes = new HashSet<>();
     private TextView downloadSummary;
+    private CheckBox xasrBaseCheck;
+    private CheckBox tinyAsrBaseCheck;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -70,6 +72,8 @@ public final class OnboardingActivity extends Activity {
         modelList.clear();
         OfflineModel base = ModelCatalog.voiceBase();
         if (base != null) modelList.add(base);
+        OfflineModel tiny = ModelCatalog.tinyAsrBase();
+        if (tiny != null) modelList.add(tiny);
         OfflineModel sense = ModelCatalog.voiceMedium();
         if (sense != null) modelList.add(sense);
         for (OfflineModel model : ModelCatalog.voiceModels()) {
@@ -126,41 +130,71 @@ public final class OnboardingActivity extends Activity {
         step = 1;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackground(inkWashBackground());
+        scroll.setBackgroundColor(p.windowBg);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(22), dp(18), dp(24));
+        root.setPadding(dp(18), dp(20), dp(18), dp(28));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addTitle(root, "欢迎使用墨海输入法", "1 / 2 · 选择要下载的模型");
-        addNote(root, "不下载任何模型也可以直接用键盘离线打字。以后可以在「语音与翻译模型」里随时下载或删除；不勾选即先跳过下载。");
+        addNote(root, "不下载也能离线打字；之后可补下载。");
 
         addSection(root, "语音基础包（推荐）");
-        addModelRow(root, ModelCatalog.voiceBase(), true);
+        addSectionHint(root, "X-ASR 与 TinyASR 二选一；勾选后设为默认引擎，也可跳过。");
+        LinearLayout voiceBaseCard = groupCard();
+        xasrBaseCheck = addVoiceBaseRow(voiceBaseCard, ModelCatalog.voiceBase(),
+                Prefs.VOICE_ENGINE_XASR);
+        tinyAsrBaseCheck = addVoiceBaseRow(voiceBaseCard, ModelCatalog.tinyAsrBase(),
+                Prefs.VOICE_ENGINE_TINYASR);
+        if (voiceBaseCard.getChildCount() > 0) {
+            root.addView(voiceBaseCard, cardParams());
+        }
 
         addSection(root, "语音识别模型（可选）");
-        addModelRow(root, ModelCatalog.voiceMedium(), false);
+        LinearLayout senseCard = groupCard();
+        addModelRow(senseCard, ModelCatalog.voiceMedium());
+        if (senseCard.getChildCount() > 0) {
+            root.addView(senseCard, cardParams());
+        }
+
         addSubsection(root, "Vosk 小模型（按语言选择）");
+        LinearLayout smallCard = groupCard();
         for (OfflineModel model : modelList) {
-            if (model.id.startsWith("vosk-small-")) addModelRow(root, model, false);
+            if (model.id.startsWith("vosk-small-")) addModelRow(smallCard, model);
         }
+        if (smallCard.getChildCount() > 0) {
+            root.addView(smallCard, cardParams());
+        }
+
         addSubsection(root, "Vosk 中模型（俄/法/德/西）");
+        LinearLayout mediumCard = groupCard();
         for (OfflineModel model : modelList) {
-            if (model.id.startsWith("vosk-medium-")) addModelRow(root, model, false);
+            if (model.id.startsWith("vosk-medium-")) addModelRow(mediumCard, model);
         }
-        addSubsection(root, "Vosk 大模型（体积较大，按需下载）");
+        if (mediumCard.getChildCount() > 0) {
+            root.addView(mediumCard, cardParams());
+        }
+
+        addSubsection(root, "Vosk 大模型（按需下载）");
+        LinearLayout largeCard = groupCard();
         for (OfflineModel model : modelList) {
-            if (model.id.startsWith("vosk-large-")) addModelRow(root, model, false);
+            if (model.id.startsWith("vosk-large-")) addModelRow(largeCard, model);
+        }
+        if (largeCard.getChildCount() > 0) {
+            root.addView(largeCard, cardParams());
         }
 
         addSection(root, "翻译模型（可选）");
+        LinearLayout translationCard = groupCard();
         for (OfflineModel model : modelList) {
             if (model.kind == OfflineModel.Kind.TRANSLATION) {
-                addModelRow(root, model, "trans-zh-en".equals(model.id));
+                addModelRow(translationCard, model);
             }
         }
-        addNote(root, "同一语言的 Vosk 小/中模型来自同一份上游文件，按需选一个档位即可；其他模型之后也能在「语音与翻译模型」里下载或删除。大模型体积很大，下载前请留够存储空间。");
+        if (translationCard.getChildCount() > 0) {
+            root.addView(translationCard, cardParams());
+        }
 
         downloadSummary = new TextView(this);
         downloadSummary.setTextColor(p.accent);
@@ -175,8 +209,10 @@ public final class OnboardingActivity extends Activity {
         next.setOnClickListener(v -> showStep2());
         actions.addView(next, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(actions, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(16);
+        root.addView(actions, actionsLp);
         setContentView(scroll);
     }
 
@@ -184,31 +220,34 @@ public final class OnboardingActivity extends Activity {
         step = 2;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackground(inkWashBackground());
+        scroll.setBackgroundColor(p.windowBg);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(22), dp(18), dp(24));
+        root.setPadding(dp(18), dp(20), dp(18), dp(28));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addTitle(root, "欢迎使用墨海输入法", "2 / 2 · 选择要用的输入法");
-        addNote(root, "勾选要启用的输入法，用 ↑↓ 调整点击「切换输入模式」时的循环顺序；至少保留一个。之后还可以在设置→输入模式切换顺序里修改。");
+        addNote(root, "勾选启用，↑↓ 调整顺序，至少保留一个；之后可在设置中修改。");
 
-        final LinearLayout modeList = new LinearLayout(this);
-        modeList.setOrientation(LinearLayout.VERTICAL);
+        addSection(root, "输入法");
+        final LinearLayout modeList = groupCard();
         final Runnable[] render = new Runnable[1];
         render[0] = () -> {
             modeList.removeAllViews();
             for (int i = 0; i < modeOrder.size(); i++) {
                 final int position = i;
                 final ChineseLayout mode = modeOrder.get(i);
+                if (i > 0) addDivider(modeList);
                 LinearLayout row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinimumHeight(dp(48));
+                row.setPadding(dp(2), dp(2), dp(2), dp(2));
                 CheckBox check = new CheckBox(this);
                 check.setText(Prefs.inputModeLabel(mode));
                 check.setTextColor(p.text);
-                check.setTextSize(14f);
+                check.setTextSize(14.5f);
                 check.setChecked(enabledModes.contains(mode));
                 check.setOnCheckedChangeListener((buttonView, isChecked) -> {
                     if (isChecked) enabledModes.add(mode);
@@ -217,6 +256,7 @@ public final class OnboardingActivity extends Activity {
                 row.addView(check, new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 Button up = makeSmallArrow("↑");
+                up.setContentDescription("上移");
                 up.setEnabled(position > 0);
                 up.setOnClickListener(v -> {
                     if (position > 0) {
@@ -224,8 +264,9 @@ public final class OnboardingActivity extends Activity {
                         render[0].run();
                     }
                 });
-                row.addView(up, new LinearLayout.LayoutParams(dp(38), dp(34)));
+                row.addView(up, new LinearLayout.LayoutParams(dp(40), dp(36)));
                 Button down = makeSmallArrow("↓");
+                down.setContentDescription("下移");
                 down.setEnabled(position < modeOrder.size() - 1);
                 down.setOnClickListener(v -> {
                     if (position < modeOrder.size() - 1) {
@@ -233,32 +274,34 @@ public final class OnboardingActivity extends Activity {
                         render[0].run();
                     }
                 });
-                LinearLayout.LayoutParams downLp = new LinearLayout.LayoutParams(dp(38), dp(34));
+                LinearLayout.LayoutParams downLp = new LinearLayout.LayoutParams(dp(40), dp(36));
                 downLp.leftMargin = dp(4);
                 row.addView(down, downLp);
+                makeRowClickable(row, check);
                 modeList.addView(row, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT));
             }
         };
         render[0].run();
-        root.addView(modeList, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(modeList, cardParams());
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         Button back = makeButton("上一步", false);
         back.setOnClickListener(v -> showStep1());
-        actions.addView(back, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams backLp = (LinearLayout.LayoutParams) back.getLayoutParams();
+        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         backLp.rightMargin = dp(8);
+        actions.addView(back, backLp);
         Button finish = makeButton("完成", true);
         finish.setOnClickListener(v -> finishOnboarding());
         actions.addView(finish, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(actions, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = dp(16);
+        root.addView(actions, actionsLp);
         setContentView(scroll);
     }
 
@@ -279,6 +322,11 @@ public final class OnboardingActivity extends Activity {
         Prefs.setInputModeOrder(this, raw.toString());
         Prefs.setOnboardingShown(this, true);
         Prefs.setVoicePackPromptShown(this, true);
+        if (xasrBaseCheck != null && xasrBaseCheck.isChecked()) {
+            Prefs.setVoiceEngine(this, Prefs.VOICE_ENGINE_XASR);
+        } else if (tinyAsrBaseCheck != null && tinyAsrBaseCheck.isChecked()) {
+            Prefs.setVoiceEngine(this, Prefs.VOICE_ENGINE_TINYASR);
+        }
 
         int started = 0;
         ModelDownloadManager manager = ModelDownloadManager.get(this);
@@ -301,34 +349,20 @@ public final class OnboardingActivity extends Activity {
     }
 
     private void addTitle(LinearLayout root, String titleText, String stepText) {
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
         title.setText(titleText);
         title.setTextColor(p.text);
-        title.setTextSize(26f);
-        title.setTypeface(Typeface.create("serif", Typeface.BOLD));
-        titleRow.addView(title, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView seal = new TextView(this);
-        seal.setText("墨");
-        seal.setTextSize(16f);
-        seal.setTextColor(p.primaryButtonText);
-        seal.setTypeface(Typeface.create("serif", Typeface.BOLD));
-        seal.setGravity(Gravity.CENTER);
-        seal.setIncludeFontPadding(false);
-        GradientDrawable sealBg = new GradientDrawable();
-        sealBg.setColor(p.seal);
-        sealBg.setCornerRadius(dp(7));
-        seal.setBackground(sealBg);
-        titleRow.addView(seal, new LinearLayout.LayoutParams(dp(36), dp(36)));
-        root.addView(titleRow);
+        title.setTextSize(25f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setLineSpacing(dp(1), 1.06f);
+        title.setPadding(0, 0, 0, dp(6));
+        root.addView(title);
         TextView step = new TextView(this);
         step.setText(stepText);
         step.setTextColor(p.accent);
-        step.setTextSize(14f);
-        step.setPadding(0, dp(4), 0, dp(12));
+        step.setTextSize(13f);
+        step.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        step.setPadding(0, 0, 0, dp(14));
         root.addView(step);
     }
 
@@ -337,8 +371,8 @@ public final class OnboardingActivity extends Activity {
         note.setText(text);
         note.setTextColor(p.subText);
         note.setTextSize(12.5f);
-        note.setLineSpacing(dp(2), 1.12f);
-        note.setPadding(0, 0, 0, dp(10));
+        note.setLineSpacing(dp(2), 1.16f);
+        note.setPadding(0, 0, 0, dp(8));
         root.addView(note);
     }
 
@@ -346,9 +380,9 @@ public final class OnboardingActivity extends Activity {
         TextView section = new TextView(this);
         section.setText(text);
         section.setTextColor(p.text);
-        section.setTextSize(15f);
-        section.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        section.setPadding(0, dp(12), 0, dp(2));
+        section.setTextSize(16f);
+        section.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        section.setPadding(0, dp(18), 0, dp(6));
         root.addView(section);
     }
 
@@ -356,22 +390,94 @@ public final class OnboardingActivity extends Activity {
         TextView sub = new TextView(this);
         sub.setText(text);
         sub.setTextColor(p.subText);
-        sub.setTextSize(12.5f);
-        sub.setPadding(0, dp(8), 0, dp(2));
+        sub.setTextSize(13.5f);
+        sub.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        sub.setPadding(0, dp(14), 0, dp(4));
         root.addView(sub);
     }
 
-    private void addModelRow(LinearLayout parent, OfflineModel model, boolean recommended) {
+    private void addSectionHint(LinearLayout root, String text) {
+        TextView hint = new TextView(this);
+        hint.setText(text);
+        hint.setTextColor(p.hintText);
+        hint.setTextSize(12f);
+        hint.setLineSpacing(dp(1), 1.14f);
+        hint.setPadding(0, 0, 0, dp(8));
+        root.addView(hint);
+    }
+
+    private CheckBox addVoiceBaseRow(LinearLayout card, OfflineModel model, String engine) {
+        if (model == null) return null;
+        boolean installed = ModelStore.isInstalled(this, model);
+        boolean busy = ModelDownloadManager.get(this).isBusy(model.id);
+        final boolean xasr = Prefs.VOICE_ENGINE_XASR.equals(engine);
+        final CheckBox check = new CheckBox(this);
+        check.setText(model.title);
+        check.setTextColor(p.text);
+        check.setTextSize(14.5f);
+        check.setChecked(selectedModels.contains(model.id)
+                || (installed && engine.equals(Prefs.getVoiceEngine(this))));
+        check.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isChecked) {
+                CheckBox other = xasr ? tinyAsrBaseCheck : xasrBaseCheck;
+                if (other != null) other.setChecked(false);
+                selectedModels.add(model.id);
+            } else {
+                selectedModels.remove(model.id);
+            }
+            updateDownloadSummary();
+        });
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.addView(check, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView desc = new TextView(this);
+        desc.setText(xasr
+                ? "流式识别 · 中英标点 · 约 " + ModelCatalog.humanSize(model.bytes)
+                : "轻量包 · 实时流式识别 · 约 " + ModelCatalog.humanSize(model.bytes));
+        desc.setTextColor(p.subText);
+        desc.setTextSize(12f);
+        desc.setPadding(dp(30), 0, dp(2), dp(2));
+        labels.addView(desc);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(48));
+        row.setPadding(dp(2), dp(6), dp(2), dp(6));
+        row.addView(labels, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        String status = installed ? "已下载" : busy ? "下载中" : "";
+        if (!status.isEmpty()) {
+            TextView statusView = new TextView(this);
+            statusView.setText(status);
+            statusView.setTextColor(installed ? p.subText : p.accent);
+            statusView.setTextSize(11.5f);
+            statusView.setPadding(dp(8), 0, dp(2), 0);
+            row.addView(statusView);
+        }
+        makeRowClickable(row, check);
+        addToCard(card, row);
+        return check;
+    }
+
+    private void addModelRow(LinearLayout card, OfflineModel model) {
         if (model == null) return;
         boolean installed = ModelStore.isInstalled(this, model);
         boolean busy = ModelDownloadManager.get(this).isBusy(model.id);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(48));
+        row.setPadding(dp(2), dp(6), dp(2), dp(6));
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
         CheckBox check = new CheckBox(this);
-        String suffix = installed ? "（已下载）"
-                : busy ? "（下载中）"
-                : recommended ? "（推荐）" : "";
-        check.setText(model.title + "  ·  " + ModelCatalog.humanSize(model.bytes) + suffix);
+        check.setText(model.title);
         check.setTextColor(p.text);
-        check.setTextSize(13.5f);
+        check.setTextSize(14f);
         check.setEnabled(!installed);
         check.setChecked(installed || selectedModels.contains(model.id));
         check.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -380,8 +486,36 @@ public final class OnboardingActivity extends Activity {
             else selectedModels.remove(model.id);
             updateDownloadSummary();
         });
-        parent.addView(check, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        labels.addView(check, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        String subtitle = onboardingSubtitle(model);
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView desc = new TextView(this);
+            desc.setText(subtitle);
+            desc.setTextColor(p.subText);
+            desc.setTextSize(12f);
+            desc.setPadding(dp(30), 0, dp(2), dp(2));
+            desc.setMaxLines(1);
+            desc.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            labels.addView(desc);
+        }
+        row.addView(labels, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView statusView = new TextView(this);
+        statusView.setText(installed ? "已下载"
+                : busy ? "下载中" : ModelCatalog.humanSize(model.bytes));
+        statusView.setTextColor(installed ? p.subText
+                : busy ? p.accent : p.hintText);
+        statusView.setTextSize(11.5f);
+        statusView.setGravity(Gravity.END);
+        statusView.setSingleLine(true);
+        statusView.setPadding(dp(8), 0, dp(2), 0);
+        row.addView(statusView);
+        if (!installed) {
+            makeRowClickable(row, check);
+        }
+        addToCard(card, row);
     }
 
     private void updateDownloadSummary() {
@@ -396,11 +530,65 @@ public final class OnboardingActivity extends Activity {
             }
         }
         if (count == 0) {
-            downloadSummary.setText("未选择下载；可以直接下一步，之后在设置里下载。");
+            downloadSummary.setText("未选择下载，可直接下一步。");
         } else {
             downloadSummary.setText("已选 " + count + " 项，约 "
-                    + ModelCatalog.humanSize(bytes) + "；完成后可在「语音与翻译模型」查看。");
+                    + ModelCatalog.humanSize(bytes) + "。");
         }
+    }
+
+    /**
+     * 引导页只显示一眼能看懂的关键差异；下载/切换提示留给设置页，避免每行重复。
+     */
+    private String onboardingSubtitle(OfflineModel model) {
+        String id = model.id;
+        if (id == null) return null;
+        if ("sensevoice-medium".equals(id)) return "中/英/日/韩";
+        if (id.startsWith("vosk-large-")) return "体积大、加载慢";
+        if (id.startsWith("vosk-")) return null;
+        if ("trans-en-ja".equals(id)) return "中→日经 English 中转";
+        if ("trans-ko-en".equals(id)) return "英文→韩文暂未提供";
+        if (model.kind == OfflineModel.Kind.TRANSLATION) return null;
+        return model.subtitle;
+    }
+
+    private void makeRowClickable(LinearLayout row, CheckBox check) {
+        row.setClickable(true);
+        row.setFocusable(true);
+        TypedValue selectable = new TypedValue();
+        if (getTheme().resolveAttribute(
+                android.R.attr.selectableItemBackground, selectable, true)) {
+            row.setBackgroundResource(selectable.resourceId);
+        }
+        row.setOnClickListener(v -> check.toggle());
+    }
+
+    private void addToCard(LinearLayout card, View row) {
+        if (card.getChildCount() > 0) addDivider(card);
+        card.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void addDivider(LinearLayout parent) {
+        View divider = new View(this);
+        divider.setBackgroundColor(p.cardStroke);
+        parent.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+    }
+
+    private LinearLayout groupCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(2), dp(14), dp(2));
+        card.setBackground(rounded(p.cardBg, p.cardStroke, 14f));
+        return card;
+    }
+
+    private LinearLayout.LayoutParams cardParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(6);
+        return lp;
     }
 
     private Button makeButton(String label, boolean primary) {
@@ -409,35 +597,37 @@ public final class OnboardingActivity extends Activity {
         button.setAllCaps(false);
         button.setTextSize(15f);
         button.setTextColor(primary ? p.primaryButtonText : p.buttonText);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(10));
-        bg.setColor(primary ? p.primaryButtonBg : p.buttonBg);
-        if (!primary) bg.setStroke(Math.max(1, dp(1)), p.buttonStroke);
-        button.setBackground(bg);
-        button.setPadding(dp(8), dp(10), dp(8), dp(10));
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setBackground(rounded(primary ? p.primaryButtonBg : p.buttonBg,
+                primary ? p.primaryButtonBg : p.buttonStroke, 12f));
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(46));
+        button.setMinimumHeight(dp(46));
+        button.setPadding(dp(12), dp(8), dp(12), dp(8));
+        button.setStateListAnimator(null);
         return button;
     }
 
     private Button makeSmallArrow(String label) {
         Button button = new Button(this);
         button.setText(label);
+        button.setAllCaps(false);
         button.setTextSize(14f);
         button.setTextColor(p.buttonText);
         button.setPadding(0, 0, 0, 0);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(8));
-        bg.setColor(p.buttonBg);
-        bg.setStroke(Math.max(1, dp(1)), p.buttonStroke);
-        button.setBackground(bg);
+        button.setBackground(rounded(p.buttonBg, p.buttonStroke, 10f));
         return button;
+    }
+
+    private GradientDrawable rounded(int fill, int stroke, float radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(Math.round(radiusDp)));
+        d.setStroke(Math.max(1, dp(1)), stroke);
+        return d;
     }
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    private GradientDrawable inkWashBackground() {
-        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{p.windowBg, p.utilityBarBg});
     }
 }

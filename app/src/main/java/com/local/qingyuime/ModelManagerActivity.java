@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -28,12 +29,16 @@ import java.util.Map;
 
 /** Settings sub-page listing optional voice and translation models. */
 public final class ModelManagerActivity extends Activity implements ModelDownloadManager.Listener {
-    private static final String GROUP_DOWNLOADED = "downloaded";
+    private static final String GROUP_VOICE_DOWNLOADED = "voice-downloaded";
+    private static final String GROUP_TRANSLATION_DOWNLOADED = "translation-downloaded";
     private static final String GROUP_CORE = "core";
     private static final String GROUP_LARGE = "large";
     private static final String GROUP_MEDIUM = "medium";
     private static final String GROUP_SMALL = "small";
     private static final String GROUP_TRANSLATION = "translation";
+
+    private static final String SECTION_VOICE = "section-voice";
+    private static final String SECTION_TRANSLATION = "section-translation";
 
     private static final class Row {
         OfflineModel model;
@@ -51,18 +56,26 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         TextView note;
     }
 
+    private static final class Section {
+        String key;
+        boolean expanded;
+        LinearLayout content;
+        View header;
+        TextView titleView;
+        TextView count;
+    }
+
     private UiPalette p;
-    private final Map<String, Row> rows = new HashMap<>();
+    private final Map<String, Row> rows = new LinkedHashMap<>();
     private final Map<String, Group> groups = new LinkedHashMap<>();
+    private final Map<String, Section> sections = new LinkedHashMap<>();
     private ModelDownloadManager downloads;
+    private FrameLayout snackbarHost;
+    private View snackbar;
+    private Runnable snackbarHide;
 
     private int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    private GradientDrawable inkWashBackground() {
-        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{p.windowBg, p.utilityBarBg});
     }
 
     @Override
@@ -94,6 +107,7 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
 
     @Override
     protected void onStop() {
+        dismissSnackbar();
         downloads.removeListener(this);
         super.onStop();
     }
@@ -101,46 +115,59 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackground(inkWashBackground());
+        scroll.setBackgroundColor(p.windowBg);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(14), dp(16), dp(28));
+        root.setPadding(dp(18), dp(20), dp(18), dp(28));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        setContentView(scroll);
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(p.windowBg);
+        frame.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        snackbarHost = frame;
+        setContentView(frame);
 
         TextView title = new TextView(this);
         title.setText("语音与翻译模型");
-        title.setTextSize(21f);
+        title.setTextSize(24f);
         title.setTextColor(p.text);
-        title.setTypeface(Typeface.create("serif", Typeface.BOLD));
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setLineSpacing(dp(1), 1.06f);
         root.addView(title);
 
-        TextView intro = new TextView(this);
-        intro.setText("点击分类标题可以折叠或展开。下载完成的模型会自动移到最上面的「已下载」，删除后会回到原分类。默认语音 X-ASR 和语音标点需要先下载「语音基础包」；SenseVoice 多语言中模型、Vosk 和翻译模型都按需下载到本机应用私有目录；简繁转换词典已经内置。");
-        intro.setTextSize(12f);
-        intro.setTextColor(p.subText);
-        intro.setLineSpacing(dp(1), 1.12f);
-        intro.setPadding(0, dp(6), 0, dp(10));
-        root.addView(intro);
+        LinearLayout tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        tabBar.setBackground(rounded(p.cardBg, p.cardStroke, 14f));
+        tabBar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams tabBarLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabBarLp.topMargin = dp(14);
+        root.addView(tabBar, tabBarLp);
 
-        createGroup(root, GROUP_CORE, "语音基础包",
-                "默认语音输入需要下载语音基础包（X-ASR + FireRedPunc + ct-punc，约 259MB）。不下载也可以离线打字；下载完成后语音与标点可用。",
+        LinearLayout voiceContent =
+                createSection(root, tabBar, SECTION_VOICE, "语音输入模型", true);
+        createGroup(voiceContent, GROUP_CORE, "语音基础包",
+                "X-ASR 或 TinyASR，二选一；不下载也能离线打字。",
                 true);
-        createGroup(root, GROUP_DOWNLOADED, "已下载",
-                "已经下载完成的模型集中在这里；点“删除”会把它移回对应分类。",
-                true);
-        createGroup(root, GROUP_LARGE, "大模型",
-                "服务器级大模型，约 1–2GB；加载慢、占用大量内存，设备性能不足时请使用中小模型。",
+        createGroup(voiceContent, GROUP_VOICE_DOWNLOADED, "语音已下载",
+                null, true);
+        createGroup(voiceContent, GROUP_LARGE, "大模型",
+                "体积大、加载慢、占内存。",
                 false);
-        createGroup(root, GROUP_MEDIUM, "中模型",
-                "SenseVoice 多语言中模型可选下载（中文/English/日本語/한국어）；俄/法/德/西中档使用轻量 Vosk 模型，需在此下载。语音档位选“中模型”时使用。",
+        createGroup(voiceContent, GROUP_MEDIUM, "中模型",
+                "中/英/日/韩用 SenseVoice；俄法德西为 Vosk 轻量。",
                 false);
-        createGroup(root, GROUP_SMALL, "小模型",
-                "Vosk 小模型，按语种分别下载；在上一页把语音模型档位选为“小模型”并使用对应语言。",
+        createGroup(voiceContent, GROUP_SMALL, "小模型",
+                "按语种分别下载；语音档位选「小模型」时使用。",
                 false);
-        createGroup(root, GROUP_TRANSLATION, "翻译模型",
-                "本机离线翻译；简繁转换已经内置，无需下载。其他翻译模型在首次翻译时如果未安装会提示下载；非 English 语种之间会自动经 English 中转，可能需要下载两个插件。한국어 目前只提供 →English 单向插件。",
+
+        LinearLayout translationContent =
+                createSection(root, tabBar, SECTION_TRANSLATION, "翻译模型", false);
+        createGroup(translationContent, GROUP_TRANSLATION_DOWNLOADED, "翻译已下载",
+                null, true);
+        createGroup(translationContent, GROUP_TRANSLATION, "翻译模型",
+                "非英语互译经英语中转；韩语仅 →English 单向。",
                 false);
 
         for (OfflineModel m : ModelCatalog.packModels()) createRow(m);
@@ -149,19 +176,92 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         rebuildGroupContents();
 
         TextView footer = new TextView(this);
-        footer.setText("点分类标题可以折叠/展开；模型下载完成后会自动归入「已下载」。语音语言和档位在上一页选择；下载中请保持本页打开，不要退出应用。");
+        footer.setText("下载时可点「取消」；请保持本页打开以查看进度。");
         footer.setTextSize(11.5f);
         footer.setTextColor(p.hintText);
         footer.setLineSpacing(dp(1), 1.12f);
-        footer.setPadding(0, dp(14), 0, 0);
+        footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
 
         Button back = makeButton("返回设置", false);
         back.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(14);
+        lp.topMargin = dp(16);
+        back.setMinHeight(dp(46));
+        back.setMinimumHeight(dp(46));
         root.addView(back, lp);
+    }
+
+    /**
+     * Creates a top-level tab (语音输入模型 / 翻译模型) in the shared tab bar and
+     * returns the container where the section's child groups should be added.
+     * Expanding a section keeps the page focused on one side: the other
+     * top-level section is collapsed.
+     */
+    private LinearLayout createSection(LinearLayout parent, LinearLayout tabBar, String key,
+                                       String title, boolean expanded) {
+        Section section = new Section();
+        section.key = key;
+        section.expanded = expanded;
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setGravity(Gravity.CENTER);
+        header.setMinimumHeight(dp(48));
+        header.setPadding(dp(6), dp(6), dp(6), dp(6));
+        header.setClickable(true);
+        header.setFocusable(true);
+
+        TextView titleView = new TextView(this);
+        titleView.setText(title);
+        titleView.setTextSize(14.5f);
+        titleView.setTextColor(p.text);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleView.setGravity(Gravity.CENTER);
+        header.addView(titleView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView count = new TextView(this);
+        count.setTextColor(p.subText);
+        count.setTextSize(11f);
+        count.setGravity(Gravity.CENTER);
+        count.setPadding(0, dp(1), 0, 0);
+        header.addView(count, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        tabBar.addView(header, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams contentLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        contentLp.topMargin = dp(12);
+        parent.addView(content, contentLp);
+        content.setVisibility(expanded ? View.VISIBLE : View.GONE);
+
+        section.content = content;
+        section.header = header;
+        section.titleView = titleView;
+        section.count = count;
+        sections.put(key, section);
+        final Section target = section;
+        header.setOnClickListener(v -> toggleSection(target));
+        refreshSectionStyle(section);
+        return content;
+    }
+
+    private void refreshSectionStyle(Section section) {
+        if (section.expanded) {
+            section.header.setBackground(rounded(p.chipBg, 0, 10f));
+            section.titleView.setTextColor(p.accent);
+        } else {
+            section.header.setBackground(null);
+            section.titleView.setTextColor(p.subText);
+        }
+        section.titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        section.count.setTextColor(section.expanded ? p.subText : p.hintText);
     }
 
     private void createGroup(LinearLayout parent, String key, String title, String note,
@@ -170,57 +270,65 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         group.key = key;
         group.expanded = expanded;
 
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(p.cardBg, p.cardStroke, 14f));
+
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setMinimumHeight(dp(40));
-        header.setPadding(dp(10), dp(8), dp(10), dp(8));
-        header.setBackground(rounded(p.cardBg, p.cardStroke, 10f));
+        header.setMinimumHeight(dp(48));
+        header.setPadding(dp(14), dp(8), dp(14), dp(8));
         header.setClickable(true);
         header.setFocusable(true);
 
         TextView arrow = new TextView(this);
         arrow.setText(expanded ? "▾" : "▸");
         arrow.setTextColor(p.accent);
-        arrow.setTextSize(16f);
+        arrow.setTextSize(14f);
         arrow.setGravity(Gravity.CENTER);
-        header.addView(arrow, new LinearLayout.LayoutParams(dp(20),
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(arrow, new LinearLayout.LayoutParams(dp(18),
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView titleView = new TextView(this);
         titleView.setText(title);
-        titleView.setTextSize(15f);
-        titleView.setTextColor(p.accent);
-        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        titleView.setTextSize(14.5f);
+        titleView.setTextColor(p.text);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         header.addView(titleView, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView count = new TextView(this);
-        count.setTextColor(p.subText);
-        count.setTextSize(11f);
+        count.setTextColor(p.hintText);
+        count.setTextSize(11.5f);
         count.setPadding(dp(8), 0, 0, 0);
         header.addView(count, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        headerLp.topMargin = dp(8);
-        parent.addView(header, headerLp);
+        card.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(2), 0, dp(2), dp(4));
-        LinearLayout.LayoutParams contentLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        contentLp.topMargin = dp(4);
-        parent.addView(content, contentLp);
+        content.setPadding(dp(14), 0, dp(14), dp(6));
+        card.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView noteView = new TextView(this);
-        noteView.setText(note);
-        noteView.setTextSize(11.5f);
-        noteView.setTextColor(p.subText);
-        noteView.setLineSpacing(dp(1), 1.1f);
-        noteView.setPadding(0, dp(2), 0, dp(4));
+        TextView noteView = null;
+        if (note != null && !note.isEmpty()) {
+            noteView = new TextView(this);
+            noteView.setText(note);
+            noteView.setTextSize(12f);
+            noteView.setTextColor(p.subText);
+            noteView.setLineSpacing(dp(1), 1.12f);
+            noteView.setPadding(0, 0, 0, dp(8));
+        }
+
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.bottomMargin = dp(10);
+        parent.addView(card, cardLp);
 
         group.content = content;
         group.arrow = arrow;
@@ -236,38 +344,64 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(10), dp(8), dp(8), dp(8));
-        card.setBackground(rounded(p.cardBg, p.cardStroke, 10f));
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.bottomMargin = dp(7);
-        card.setLayoutParams(cardLp);
+        card.setPadding(0, dp(10), 0, dp(10));
+        card.setMinimumHeight(dp(48));
+        card.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout titleLine = new LinearLayout(this);
+        titleLine.setOrientation(LinearLayout.HORIZONTAL);
+        titleLine.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView title = new TextView(this);
-        String suffix = model.experimental ? "  ·  需大内存" : "";
-        title.setText(model.title + suffix + "  ·  " + ModelCatalog.humanSize(model.bytes));
-        title.setTextSize(13.5f);
+        String suffix = model.experimental ? " · 需大内存" : "";
+        title.setText(model.title + suffix);
+        title.setTextSize(14.5f);
         title.setTextColor(p.text);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        texts.addView(title);
-        TextView subtitle = new TextView(this);
-        subtitle.setText(model.subtitle);
-        subtitle.setTextSize(10.5f);
-        subtitle.setTextColor(p.subText);
-        subtitle.setPadding(0, dp(2), 0, 0);
-        texts.addView(subtitle);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleLine.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView size = new TextView(this);
+        size.setText(ModelCatalog.humanSize(model.bytes));
+        size.setTextSize(11.5f);
+        size.setTextColor(p.hintText);
+        size.setGravity(Gravity.END);
+        size.setSingleLine(true);
+        size.setPadding(dp(8), 0, 0, 0);
+        titleLine.addView(size, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        texts.addView(titleLine, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (model.subtitle != null && !model.subtitle.isEmpty()) {
+            TextView subtitle = new TextView(this);
+            subtitle.setText(model.subtitle);
+            subtitle.setTextSize(12f);
+            subtitle.setTextColor(p.subText);
+            subtitle.setLineSpacing(dp(1), 1.1f);
+            subtitle.setPadding(0, dp(2), 0, 0);
+            subtitle.setMaxLines(2);
+            subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            texts.addView(subtitle, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
         TextView status = new TextView(this);
-        status.setTextSize(10.5f);
-        status.setPadding(0, dp(2), 0, 0);
-        texts.addView(status);
+        status.setTextSize(11.5f);
+        status.setPadding(0, dp(3), 0, 0);
+        texts.addView(status, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button button = makeButton("下载", true);
-        LinearLayout.LayoutParams buttonLp = new LinearLayout.LayoutParams(dp(68), dp(36));
-        buttonLp.leftMargin = dp(8);
+        LinearLayout.LayoutParams buttonLp = new LinearLayout.LayoutParams(dp(72), dp(36));
+        buttonLp.leftMargin = dp(12);
         card.addView(button, buttonLp);
 
         Row row = new Row();
@@ -279,24 +413,46 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
 
         if (model.bundled) {
             status.setText("已内置");
-            status.setTextColor(p.statusGood);
+            status.setTextColor(p.subText);
             button.setVisibility(View.GONE);
         } else {
+            status.setText("未下载");
+            status.setTextColor(p.subText);
             button.setOnClickListener(v -> onRowButton(row));
         }
     }
 
     private String groupKeyFor(OfflineModel model) {
-        if (model.kind == OfflineModel.Kind.PACK) return GROUP_CORE;
+        // PACK models are the voice base packs. TinyASR base packs (ids starting
+        // with "tinyasr-") belong there too, even if they are catalogued under a
+        // different Kind later.
+        if (model.kind == OfflineModel.Kind.PACK
+                || (model.id != null && model.id.startsWith("tinyasr-"))) {
+            return GROUP_CORE;
+        }
         if (model.kind == OfflineModel.Kind.TRANSLATION) return GROUP_TRANSLATION;
         if (model.tier == OfflineModel.Tier.LARGE) return GROUP_LARGE;
         if (model.tier == OfflineModel.Tier.SMALL) return GROUP_SMALL;
         return GROUP_MEDIUM;
     }
 
+    /** Downloaded models go to the downloaded group of their own top-level side. */
+    private String downloadedGroupKey(OfflineModel model) {
+        return model.kind == OfflineModel.Kind.TRANSLATION
+                ? GROUP_TRANSLATION_DOWNLOADED
+                : GROUP_VOICE_DOWNLOADED;
+    }
+
+    private String sectionKeyFor(OfflineModel model) {
+        return model.kind == OfflineModel.Kind.TRANSLATION
+                ? SECTION_TRANSLATION
+                : SECTION_VOICE;
+    }
+
     /**
-     * A downloaded model is shown only in 已下载; not-yet-downloaded models stay
-     * in their category. Cards are reused so progress text/buttons are kept.
+     * A downloaded model is shown only in its side's 已下载 group; not-yet-downloaded
+     * models stay in their category. Row views are reused so progress text/buttons
+     * are kept.
      */
     private void rebuildGroupContents() {
         for (Group group : groups.values()) {
@@ -304,20 +460,25 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
             if (group.note != null) group.content.addView(group.note);
         }
         Map<String, Integer> counts = new HashMap<>();
+        Map<String, Integer> sectionCounts = new HashMap<>();
         for (Row row : rows.values()) {
             OfflineModel model = row.model;
             boolean installed = ModelStore.isInstalled(this, model);
             String key;
             if (!model.bundled && installed) {
-                key = GROUP_DOWNLOADED;
+                key = downloadedGroupKey(model);
             } else {
                 key = groupKeyFor(model);
             }
             Group group = groups.get(key);
             if (group == null) continue;
+            if (group.content.getChildCount() > 0) addDivider(group.content);
             group.content.addView(row.card);
             Integer old = counts.get(key);
             counts.put(key, old == null ? 1 : old + 1);
+            String sectionKey = sectionKeyFor(model);
+            Integer sectionOld = sectionCounts.get(sectionKey);
+            sectionCounts.put(sectionKey, sectionOld == null ? 1 : sectionOld + 1);
         }
         for (Group group : groups.values()) {
             int count = 0;
@@ -326,16 +487,26 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
             group.count.setText(count + " 项");
             if (count == 0) {
                 TextView empty = new TextView(this);
-                empty.setText(group.key.equals(GROUP_DOWNLOADED)
-                        ? "暂无已下载模型，下载完成后会出现在这里。"
-                        : group.key.equals(GROUP_CORE)
-                        ? "语音基础包已下载。"
-                        : "该分类下的模型已全部下载。");
+                if (group.key.equals(GROUP_VOICE_DOWNLOADED)
+                        || group.key.equals(GROUP_TRANSLATION_DOWNLOADED)) {
+                    empty.setText("暂无已下载模型，下载完成后会出现在这里。");
+                } else if (group.key.equals(GROUP_CORE)) {
+                    empty.setText("语音基础包已下载，见「语音已下载」。");
+                } else {
+                    empty.setText("该分类下的模型已全部下载。");
+                }
                 empty.setTextSize(11.5f);
                 empty.setTextColor(p.hintText);
-                empty.setPadding(dp(2), dp(6), dp(2), dp(6));
+                empty.setPadding(0, dp(8), 0, dp(8));
+                if (group.content.getChildCount() > 0) addDivider(group.content);
                 group.content.addView(empty);
             }
+        }
+        for (Section section : sections.values()) {
+            int count = 0;
+            Integer value = sectionCounts.get(section.key);
+            if (value != null) count = value;
+            section.count.setText(count + " 项");
         }
     }
 
@@ -345,8 +516,35 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         group.arrow.setText(group.expanded ? "▾" : "▸");
     }
 
+    /**
+     * Top-level sections behave like an accordion: opening one collapses the other
+     * so the page shows only the relevant family of groups. Any section can be
+     * collapsed by tapping it again.
+     */
+    private void toggleSection(Section section) {
+        boolean expand = !section.expanded;
+        if (expand) {
+            for (Section other : sections.values()) {
+                if (other != section && other.expanded) {
+                    setSectionExpanded(other, false);
+                }
+            }
+        }
+        setSectionExpanded(section, expand);
+    }
+
+    private void setSectionExpanded(Section section, boolean expanded) {
+        section.expanded = expanded;
+        section.content.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        refreshSectionStyle(section);
+    }
+
     private void onRowButton(Row row) {
-        if (downloads.isBusy(row.model.id)) return;
+        if (downloads.isBusy(row.model.id)) {
+            downloads.cancel(row.model.id);
+            refreshRow(row);
+            return;
+        }
         if (ModelStore.isInstalled(this, row.model)) {
             new AlertDialog.Builder(this)
                     .setTitle("删除模型")
@@ -373,16 +571,20 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         OfflineModel model = row.model;
         if (model.bundled) {
             row.status.setText("已内置");
-            row.status.setTextColor(p.statusGood);
+            row.status.setTextColor(p.subText);
             row.button.setVisibility(View.GONE);
             return;
         }
         ModelDownloadManager.State state = downloads.getState(model.id);
         boolean installed = ModelStore.isInstalled(this, model);
         if (state.busy) {
-            row.button.setEnabled(false);
-            row.button.setText(state.stage == null ? "下载中" : state.stage);
-            if ("下载".equals(state.stage)) {
+            boolean cancelling = "取消中".equals(state.stage);
+            row.button.setEnabled(!cancelling);
+            row.button.setAlpha(cancelling ? 0.6f : 1f);
+            row.button.setText(cancelling ? "取消中" : "取消");
+            if ("取消中".equals(state.stage)) {
+                row.status.setText("正在取消…");
+            } else if ("下载".equals(state.stage)) {
                 row.status.setText("下载中 " + state.percent + "%");
             } else if ("解压".equals(state.stage)) {
                 row.status.setText("下载完成，正在解压…");
@@ -390,13 +592,17 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
                 row.status.setText(state.stage == null ? "正在准备…" : state.stage + "…");
             }
             row.status.setTextColor(p.accent);
+            applyButtonStyle(row.button, false);
         } else if (installed) {
             row.button.setEnabled(true);
+            row.button.setAlpha(1f);
             row.button.setText("删除");
             row.status.setText("已下载");
-            row.status.setTextColor(p.statusGood);
+            row.status.setTextColor(p.subText);
+            applyButtonStyle(row.button, false);
         } else {
             row.button.setEnabled(true);
+            row.button.setAlpha(1f);
             row.button.setText("下载");
             if (state.error != null && !state.error.isEmpty()) {
                 row.status.setText("下载失败：" + state.error);
@@ -405,6 +611,7 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
                 row.status.setText("未下载");
                 row.status.setTextColor(p.subText);
             }
+            applyButtonStyle(row.button, true);
         }
     }
 
@@ -419,8 +626,12 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         if (success) {
             rebuildGroupContents();
             refreshRows();
-            Toast.makeText(this, row == null ? "模型下载完成，已移到「已下载」"
-                    : row.model.title + " 下载完成，已移到「已下载」",
+            String downloadedGroup = row != null
+                    && row.model.kind == OfflineModel.Kind.TRANSLATION
+                    ? "翻译已下载"
+                    : "语音已下载";
+            Toast.makeText(this, (row == null ? "模型" : row.model.title)
+                    + " 下载完成，已移到「" + downloadedGroup + "」",
                     Toast.LENGTH_SHORT).show();
         } else {
             refreshRow(row);
@@ -429,18 +640,106 @@ public final class ModelManagerActivity extends Activity implements ModelDownloa
         }
     }
 
+    @Override
+    public void onModelCancelled(String modelId) {
+        Row row = rows.get(modelId);
+        refreshRows();
+        if (row == null) return;
+        showSnackbar("已取消下载「" + row.model.title + "」", "重新下载", () -> {
+            downloads.download(row.model);
+            refreshRow(row);
+        });
+    }
+
+    /**
+     * Bottom action bar (Snackbar pattern): a short message plus one recovery
+     * action. It auto-dismisses, and a newer message replaces the old one.
+     */
+    private void showSnackbar(String message, String actionText, Runnable action) {
+        if (snackbarHost == null) return;
+        dismissSnackbar();
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(rounded(p.primaryButtonBg, 0, 12f));
+        bar.setElevation(dp(6));
+        bar.setPadding(dp(16), dp(10), dp(6), dp(10));
+
+        TextView text = new TextView(this);
+        text.setText(message);
+        text.setTextColor(p.primaryButtonText);
+        text.setTextSize(13f);
+        text.setLineSpacing(dp(1), 1.1f);
+        bar.addView(text, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (actionText != null && !actionText.isEmpty()) {
+            TextView actionView = new TextView(this);
+            actionView.setText(actionText);
+            actionView.setTextColor(p.primaryButtonText);
+            actionView.setTextSize(13f);
+            actionView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            actionView.setPadding(dp(14), dp(8), dp(10), dp(8));
+            actionView.setClickable(true);
+            actionView.setFocusable(true);
+            actionView.setOnClickListener(v -> {
+                dismissSnackbar();
+                if (action != null) action.run();
+            });
+            bar.addView(actionView, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.BOTTOM;
+        lp.setMargins(dp(16), dp(16), dp(16), dp(16));
+        snackbarHost.addView(bar, lp);
+        snackbar = bar;
+        snackbarHide = () -> dismissSnackbar();
+        bar.postDelayed(snackbarHide, 5000L);
+    }
+
+    private void dismissSnackbar() {
+        if (snackbar != null) {
+            if (snackbarHide != null) snackbar.removeCallbacks(snackbarHide);
+            if (snackbar.getParent() instanceof ViewGroup) {
+                ((ViewGroup) snackbar.getParent()).removeView(snackbar);
+            }
+        }
+        snackbar = null;
+        snackbarHide = null;
+    }
+
     private Button makeButton(String label, boolean primary) {
         Button button = new Button(this);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextSize(12f);
+        button.setTextSize(13f);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setGravity(Gravity.CENTER);
         button.setMinWidth(0);
-        button.setMinHeight(0);
-        button.setPadding(dp(4), 0, dp(4), 0);
+        button.setMinHeight(dp(38));
+        button.setMinimumHeight(dp(38));
+        button.setPadding(dp(10), dp(6), dp(10), dp(6));
+        button.setStateListAnimator(null);
+        applyButtonStyle(button, primary);
+        return button;
+    }
+
+    private void applyButtonStyle(Button button, boolean primary) {
+        Object tag = button.getTag();
+        if (tag instanceof Boolean && ((Boolean) tag).booleanValue() == primary) return;
+        button.setTag(primary);
         button.setTextColor(primary ? p.primaryButtonText : p.buttonText);
         button.setBackground(rounded(primary ? p.primaryButtonBg : p.buttonBg,
-                primary ? 0 : p.buttonStroke, 7f));
-        return button;
+                primary ? 0 : p.buttonStroke, 12f));
+    }
+
+    private void addDivider(LinearLayout parent) {
+        View divider = new View(this);
+        divider.setBackgroundColor(p.cardStroke);
+        parent.addView(divider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
     }
 
     private GradientDrawable rounded(int fill, int stroke, float radiusDp) {

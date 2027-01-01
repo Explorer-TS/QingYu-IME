@@ -146,6 +146,26 @@ public final class ModelCatalog {
                 258714902L, false, false,
                 "pack:qingyu-ime-4.0.0-voice-base.zip", null, null,
                 "e8f1804e1ae21ac6ce5c99d09a480fc2e45e499eb5d5a649f1d658e4a4faf009"));
+        // Optional lightweight voice base: TinyASR's zh + en/es/it/pt models
+        // plus its Silero VAD. All three are gzip-compressed on HuggingFace and
+        // installed as individual files, so no zip pack is downloaded.
+        String tinyRepo = "TelegramMessenger/TinyASR" + RESOLVE + "models/";
+        List<OfflineModel.FileSpec> tinyFiles = new ArrayList<>();
+        tinyFiles.add(new OfflineModel.FileSpec("tinyasr/zh.tzf.gz",
+                HF_MIRROR + tinyRepo + "zh.tzf.gz",
+                HF_OFFICIAL + tinyRepo + "zh.tzf.gz", 37248428L));
+        tinyFiles.add(new OfflineModel.FileSpec("tinyasr/en-es-it-pt.tzf.gz",
+                HF_MIRROR + tinyRepo + "en-es-it-pt.tzf.gz",
+                HF_OFFICIAL + tinyRepo + "en-es-it-pt.tzf.gz", 32201841L));
+        tinyFiles.add(new OfflineModel.FileSpec("tinyasr/silero_vad.onnx.gz",
+                HF_MIRROR + tinyRepo + "silero_vad.onnx.gz",
+                HF_OFFICIAL + tinyRepo + "silero_vad.onnx.gz", 1936861L));
+        long tinyBytes = 37248428L + 32201841L + 1936861L;
+        out.add(new OfflineModel("tinyasr-base",
+                OfflineModel.Kind.PACK, null, "zh-en",
+                "TinyASR 中/英轻量语音包",
+                "约 70MB；可选语音基础包，下载后可在首次引导或开发者模式选为默认语音引擎",
+                tinyBytes, false, false, null, null, tinyFiles));
         return Collections.unmodifiableList(out);
     }
 
@@ -263,6 +283,10 @@ public final class ModelCatalog {
 
     public static OfflineModel voiceBase() {
         return findById("voice-base");
+    }
+
+    public static OfflineModel tinyAsrBase() {
+        return findById("tinyasr-base");
     }
 
     public static OfflineModel voiceModel(String language, OfflineModel.Tier tier) {

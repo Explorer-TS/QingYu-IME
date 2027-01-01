@@ -1,5 +1,8 @@
 package com.local.qingyuime.ime;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Conservative book/film/TV/song title recognition for two common cases:
  * well-known titles are wrapped in 《》 automatically, while ambiguous short
@@ -79,7 +82,7 @@ public final class TitleLexicon {
             "桃花扇", "楚乔传", "檀香刑", "水浒传", "水经注",
             "海贼王", "熊出没", "牡丹亭", "猪猪侠", "猫城记",
             "珍珠港", "琅琊榜", "甄嬛传", "电锯人", "白夜行",
-            "白鹿原", "盗火线", "眷思量", "碟中谍", "红楼梦",
+            "白鹿原", "盗火线", "眷思量", "碟中谍", "红楼梦", "石头记",
             "红高粱", "罪与罚", "老九门", "航海王", "芈月传",
             "花千骨", "苍兰诀", "莲花楼", "菜根谭", "藏海花",
             "蜘蛛侠", "蝙蝠侠", "西厢记", "西游记", "金刚川",
@@ -123,6 +126,33 @@ public final class TitleLexicon {
             "演了", "一首", "这首", "那首", "名字叫", "名叫", "名为", "叫做", "叫",
     };
 
+    /** Titles that are only wrapped after an alias cue (e.g. 红楼梦又名石头城). */
+    private static final String[] ALIAS_TITLES = {
+            "石头城",
+    };
+
+    private static final String[] ALIAS_CUES = {
+            "又名", "原名", "又称", "别称", "别名", "又叫", "旧称", "古称", "俗称",
+            "全名", "简称", "全称", "本名", "又名为", "又名是", "原名为", "原名是",
+            "别称是", "别名是", "本名是", "简称为", "全称为",
+    };
+
+    /** Work-type cues that may disambiguate a soft title after “<title>，是…”. */
+    private static final String[] STRONG_TITLE_CUES = {
+            "这本书", "那本书", "小说", "名著", "著作", "作品", "读物",
+            "这部电影", "那部电影", "电影", "影片", "电视剧", "动画", "动漫", "漫画",
+            "综艺", "纪录片", "歌曲", "专辑", "单曲", "一首", "这首", "那首",
+            "片名", "书名", "歌名", "主演", "导演", "作者", "上映", "播出",
+            "改编", "翻拍", "饰演", "扮演", "名字叫", "名叫", "名为", "叫做",
+            "又名", "原名", "又称", "别称",
+    };
+
+    private static final String[] COPULA_PREFIXES = {
+            "是", "就是", "也是", "还是", "真是", "确实是", "正是", "乃是",
+            "原来是", "其实是", "的确是", "算是", "这是", "那是", "这就是",
+            "那就是", "这也是", "那也是",
+    };
+
     /** Characters which may follow a soft title without making it part of a longer term. */
     private static final String SOFT_SUFFIX_ALLOWED =
             "的了着过是很好真也太都就还又才只不没有和与跟及或而但可却把被让使给比像如说讲读看听写拍演"
@@ -131,8 +161,13 @@ public final class TitleLexicon {
             + "想要会能可愿意敢肯同改版续集卷册作主吧呢啊呀吗嘛";
 
     public static String wrapTitles(String text) {
+        return wrapTitles(text, null);
+    }
+
+    public static String wrapTitles(String text, List<String> customTitles) {
         if (text == null || text.isEmpty()) return text;
-        String s = replaceQuotedTitles(text);
+        List<String> extras = normalizeCustomTitles(customTitles);
+        String s = replaceQuotedTitles(text, extras);
         StringBuilder out = new StringBuilder(s.length() + 16);
         boolean inBook = false;
         int n = s.length();
@@ -157,18 +192,32 @@ public final class TitleLexicon {
                 continue;
             }
             String matched = null;
-            for (String t : STRONG_TITLES) {
+            int matchedLength = 0;
+            for (String t : extras) {
                 if (s.startsWith(t, i)) {
                     matched = t;
+                    matchedLength = t.length();
                     break;
                 }
             }
-            if (matched == null) {
-                for (String t : SOFT_TITLES) {
-                    if (s.startsWith(t, i) && softTitleAllowed(s, i, t)) {
-                        matched = t;
-                        break;
-                    }
+            for (String t : STRONG_TITLES) {
+                if (t.length() > matchedLength && s.startsWith(t, i)) {
+                    matched = t;
+                    matchedLength = t.length();
+                }
+            }
+            for (String t : SOFT_TITLES) {
+                if (t.length() > matchedLength && s.startsWith(t, i)
+                        && softTitleAllowed(s, i, t)) {
+                    matched = t;
+                    matchedLength = t.length();
+                }
+            }
+            for (String t : ALIAS_TITLES) {
+                if (t.length() > matchedLength && s.startsWith(t, i)
+                        && aliasTitleAllowed(s, i)) {
+                    matched = t;
+                    matchedLength = t.length();
                 }
             }
             if (matched != null) {
@@ -182,11 +231,39 @@ public final class TitleLexicon {
         return out.toString();
     }
 
-    private static String replaceQuotedTitles(String text) {
+    private static List<String> normalizeCustomTitles(List<String> customTitles) {
+        List<String> out = new ArrayList<>();
+        if (customTitles == null) return out;
+        for (String raw : customTitles) {
+            if (raw == null) continue;
+            String title = raw.trim();
+            if (title.length() < 2 || title.indexOf('《') >= 0 || title.indexOf('》') >= 0
+                    || title.indexOf('\n') >= 0 || title.indexOf('\r') >= 0) {
+                continue;
+            }
+            if (!out.contains(title)) out.add(title);
+        }
+        // Longest first so a short custom title cannot cut a longer one.
+        for (int i = 1; i < out.size(); i++) {
+            String value = out.get(i);
+            int j = i - 1;
+            while (j >= 0 && out.get(j).length() < value.length()) {
+                out.set(j + 1, out.get(j));
+                j--;
+            }
+            out.set(j + 1, value);
+        }
+        return out;
+    }
+
+    private static String replaceQuotedTitles(String text, List<String> customTitles) {
         if (text.indexOf('“') < 0 && text.indexOf('"') < 0 && text.indexOf('「') < 0) {
             return text;
         }
         String result = text;
+        for (String t : customTitles) {
+            result = replaceQuoted(result, t);
+        }
         for (String t : STRONG_TITLES) {
             result = replaceQuoted(result, t);
         }
@@ -222,7 +299,88 @@ public final class TitleLexicon {
             }
         }
         if (!nextAllowed) return false;
-        return cueInWindowBefore(text, start) || cueInWindowAfter(text, end);
+        return cueInWindowBefore(text, start)
+                || cueInWindowAfter(text, end)
+                || cueAfterCommaCopula(text, end);
+    }
+
+    /**
+     * Soft titles often get split from their explanatory tail by a comma
+     * inserted by the punctuation model, e.g. “周杰伦的晴天，是我非常喜欢的
+     * 一首歌”. A copula right after that comma plus a work noun in the same
+     * clause is strong evidence, so it bridges the comma without broadening
+     * the generic cue window.
+     */
+    private static boolean cueAfterCommaCopula(String text, int end) {
+        int i = end;
+        while (i < text.length() && Character.isWhitespace(text.charAt(i))) i++;
+        if (i >= text.length()) return false;
+        char sep = text.charAt(i);
+        if (sep != '，' && sep != ',' && sep != '、') return false;
+        i++;
+        while (i < text.length() && Character.isWhitespace(text.charAt(i))) i++;
+        if (i >= text.length()) return false;
+        boolean copula = false;
+        for (String prefix : COPULA_PREFIXES) {
+            if (text.startsWith(prefix, i)) {
+                copula = true;
+                break;
+            }
+        }
+        if (!copula) return false;
+        int to = Math.min(text.length(), i + 32);
+        for (int j = i; j < to; j++) {
+            if (isClauseSeparator(text.charAt(j))) {
+                to = j;
+                break;
+            }
+        }
+        if (to <= i) return false;
+        for (String cue : STRONG_TITLE_CUES) {
+            int idx = text.indexOf(cue, i);
+            if (idx >= i && idx + cue.length() <= to) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Alias titles (e.g. 石头城 in “红楼梦又名石头城”) only get book marks
+     * when the alias cue follows a known strong work title in the same
+     * sentence, so “南京又名石头城” is not treated as a book title.
+     */
+    private static boolean aliasTitleAllowed(String text, int start) {
+        int pos = start;
+        while (pos > 0 && Character.isWhitespace(text.charAt(pos - 1))) pos--;
+        String cue = null;
+        for (String c : ALIAS_CUES) {
+            int cs = pos - c.length();
+            if (cs >= 0 && text.regionMatches(cs, c, 0, c.length())) {
+                cue = c;
+                break;
+            }
+        }
+        if (cue == null) return false;
+        int cueStart = pos - cue.length();
+        int from = Math.max(0, cueStart - 120);
+        for (int i = cueStart - 1; i >= from; i--) {
+            if (isSentenceBoundary(text.charAt(i))) {
+                from = i + 1;
+                break;
+            }
+        }
+        for (String t : STRONG_TITLES) {
+            int idx = text.indexOf(t, from);
+            while (idx >= from && idx < cueStart) {
+                if (idx + t.length() <= cueStart) return true;
+                idx = text.indexOf(t, idx + 1);
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSentenceBoundary(char c) {
+        return c == '。' || c == '！' || c == '？' || c == '；'
+                || c == '\n' || c == '\r';
     }
 
     private static boolean cueInWindowBefore(String text, int start) {

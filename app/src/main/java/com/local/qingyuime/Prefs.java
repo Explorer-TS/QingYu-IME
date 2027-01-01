@@ -53,16 +53,32 @@ public final class Prefs {
     public static final String KEY_VOICE_ENGINE = "voice_engine";
     public static final String VOICE_ENGINE_SENSEVOICE = "sensevoice";
     public static final String VOICE_ENGINE_XASR = "xasr";
+    public static final String VOICE_ENGINE_TINYASR = "tinyasr";
     public static final String KEY_IME_LM_ENABLED = "ime_lm_enabled";
+    public static final String KEY_IME_LM_MODEL = "ime_lm_model";
+    public static final String IME_LM_MODEL_4M = "4m";
+    public static final String IME_LM_MODEL_8M = "8m";
     public static final String KEY_VOICE_AUTO_PUNCTUATION = "voice_auto_punctuation";
     private static final String KEY_VOICE_AUTO_PUNCTUATION_MIGRATED =
             "voice_auto_punctuation_default_off_migrated";
+    private static final String KEY_SMART_PUNCTUATION_VOICE = "smart_punctuation_voice";
+    private static final String KEY_SMART_PUNCTUATION_SYMBOLS = "smart_punctuation_symbols";
+    private static final String KEY_SMART_PUNCTUATION_SYMBOLS_MIGRATED =
+            "smart_punctuation_symbols_migrated";
+    private static final String KEY_SMART_PUNCTUATION_TITLES = "smart_punctuation_titles";
+    private static final String KEY_SMART_PUNCTUATION_COLON = "smart_punctuation_colon";
+    private static final String KEY_SMART_PUNCTUATION_QUOTES = "smart_punctuation_quotes";
+    private static final String KEY_SMART_PUNCTUATION_ELLIPSIS = "smart_punctuation_ellipsis";
+    public static final String KEY_CUSTOM_TITLES = "custom_titles";
     public static final String KEY_MODEL_PACK_BASE_URL = "model_pack_base_url";
     public static final String DEFAULT_MODEL_PACK_BASE_URL =
             "https://github.com/Explorer-TS/QingYu-IME/releases/download/v4.0.0/";
     private static final String KEY_VOICE_PACK_PROMPT_SHOWN = "voice_pack_prompt_shown";
     private static final String KEY_ONBOARDING_SHOWN = "onboarding_shown";
     private static final String KEY_CLIPBOARD_PASTE_HINT = "clipboard_paste_hint";
+    private static final String KEY_SWIPE_DOWN_HIDE = "swipe_down_hide";
+    private static final String KEY_DELETE_SWIPE_UP = "delete_swipe_up";
+    private static final String KEY_DELETE_SWIPE_UP_ALL = "delete_swipe_up_all";
 
     public static final String[] VOICE_LANGUAGES = {
             "跟随键盘", "中文", "English", "自动（中/英）",
@@ -403,24 +419,67 @@ public final class Prefs {
     }
 
     public static String getVoiceEngine(Context context) {
-        return VOICE_ENGINE_XASR.equals(shared(context).getString(
-                KEY_VOICE_ENGINE, VOICE_ENGINE_XASR))
-                ? VOICE_ENGINE_XASR : VOICE_ENGINE_SENSEVOICE;
+        String value = shared(context).getString(
+                KEY_VOICE_ENGINE, VOICE_ENGINE_XASR);
+        if (VOICE_ENGINE_SENSEVOICE.equals(value)) return VOICE_ENGINE_SENSEVOICE;
+        if (VOICE_ENGINE_TINYASR.equals(value)) return VOICE_ENGINE_TINYASR;
+        // xasr, missing and any unknown legacy value fall back to the default.
+        return VOICE_ENGINE_XASR;
     }
 
     public static void setVoiceEngine(Context context, String engine) {
-        shared(context).edit().putString(KEY_VOICE_ENGINE,
-                VOICE_ENGINE_XASR.equals(engine)
-                        ? VOICE_ENGINE_XASR : VOICE_ENGINE_SENSEVOICE).apply();
+        String value;
+        if (VOICE_ENGINE_SENSEVOICE.equals(engine)) {
+            value = VOICE_ENGINE_SENSEVOICE;
+        } else if (VOICE_ENGINE_TINYASR.equals(engine)) {
+            value = VOICE_ENGINE_TINYASR;
+        } else {
+            value = VOICE_ENGINE_XASR;
+        }
+        shared(context).edit().putString(KEY_VOICE_ENGINE, value).apply();
     }
 
     public static String voiceEngineLabel(Context context) {
-        return VOICE_ENGINE_XASR.equals(getVoiceEngine(context))
-                ? "X-ASR（480ms 流式，中英标点）" : "SenseVoice";
+        String engine = getVoiceEngine(context);
+        if (VOICE_ENGINE_SENSEVOICE.equals(engine)) return "SenseVoice";
+        if (VOICE_ENGINE_TINYASR.equals(engine)) return "TinyASR（中/英轻量）";
+        return "X-ASR（480ms 流式，中英标点）";
     }
 
     public static boolean isImeLmEnabled(Context context) {
         return shared(context).getBoolean(KEY_IME_LM_ENABLED, true);
+    }
+
+    /** Candidate reranker model: 4M (default) or 8M. */
+    public static String getImeLmModel(Context context) {
+        String model = shared(context).getString(KEY_IME_LM_MODEL, IME_LM_MODEL_4M);
+        return IME_LM_MODEL_8M.equalsIgnoreCase(model)
+                ? IME_LM_MODEL_8M : IME_LM_MODEL_4M;
+    }
+
+    public static void setImeLmModel(Context context, String model) {
+        shared(context).edit().putString(KEY_IME_LM_MODEL,
+                IME_LM_MODEL_8M.equalsIgnoreCase(model)
+                        ? IME_LM_MODEL_8M : IME_LM_MODEL_4M).apply();
+    }
+
+    public static String imeLmModelLabel(Context context) {
+        return IME_LM_MODEL_8M.equals(getImeLmModel(context)) ? "8M" : "4M";
+    }
+
+    /** Label shown in developer mode: 关 / 4M / 8M. */
+    public static String imeLmSelectionLabel(Context context) {
+        return isImeLmEnabled(context) ? imeLmModelLabel(context) : "关";
+    }
+
+    /** One preference write so the service never sees an enabled/model mismatch. */
+    public static void setImeLmChoice(Context context, boolean enabled, String model) {
+        shared(context).edit()
+                .putBoolean(KEY_IME_LM_ENABLED, enabled)
+                .putString(KEY_IME_LM_MODEL,
+                        IME_LM_MODEL_8M.equalsIgnoreCase(model)
+                                ? IME_LM_MODEL_8M : IME_LM_MODEL_4M)
+                .apply();
     }
 
     /**
@@ -472,6 +531,33 @@ public final class Prefs {
         shared(context).edit().putBoolean(KEY_CLIPBOARD_PASTE_HINT, enabled).apply();
     }
 
+    /** Swipe any key downward to hide the keyboard; enabled by default. */
+    public static boolean isSwipeDownHideEnabled(Context context) {
+        return shared(context).getBoolean(KEY_SWIPE_DOWN_HIDE, true);
+    }
+
+    public static void setSwipeDownHideEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_SWIPE_DOWN_HIDE, enabled).apply();
+    }
+
+    /** Hold the delete key and swipe up to delete text; enabled by default. */
+    public static boolean isDeleteSwipeUpEnabled(Context context) {
+        return shared(context).getBoolean(KEY_DELETE_SWIPE_UP, true);
+    }
+
+    public static void setDeleteSwipeUpEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_DELETE_SWIPE_UP, enabled).apply();
+    }
+
+    /** Delete-up scope: false deletes before the caret (default), true deletes the whole field. */
+    public static boolean isDeleteSwipeUpAllEnabled(Context context) {
+        return shared(context).getBoolean(KEY_DELETE_SWIPE_UP_ALL, false);
+    }
+
+    public static void setDeleteSwipeUpAllEnabled(Context context, boolean all) {
+        shared(context).edit().putBoolean(KEY_DELETE_SWIPE_UP_ALL, all).apply();
+    }
+
     public static void setImeLmEnabled(Context context, boolean enabled) {
         shared(context).edit().putBoolean(KEY_IME_LM_ENABLED, enabled).apply();
     }
@@ -491,6 +577,129 @@ public final class Prefs {
 
     public static void setVoiceAutoPunctuationEnabled(Context context, boolean enabled) {
         shared(context).edit().putBoolean(KEY_VOICE_AUTO_PUNCTUATION, enabled).apply();
+    }
+
+    /**
+     * “智能标点”总开关沿用原来的语音自动标点存储键，升级后无需迁移；
+     * 两个子项只有在总开关开启后才生效。
+     */
+    public static boolean isSmartPunctuationEnabled(Context context) {
+        return isVoiceAutoPunctuationEnabled(context);
+    }
+
+    public static void setSmartPunctuationEnabled(Context context, boolean enabled) {
+        setVoiceAutoPunctuationEnabled(context, enabled);
+    }
+
+    /** 语音输入后的标点识别（模型补标点、句末判断等），默认开。 */
+    public static boolean isSmartPunctuationVoiceEnabled(Context context) {
+        return shared(context).getBoolean(KEY_SMART_PUNCTUATION_VOICE, true);
+    }
+
+    public static void setSmartPunctuationVoiceEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_SMART_PUNCTUATION_VOICE, enabled).apply();
+    }
+
+    /** 其他标点符号的自动识别（书名号、引号等），默认开。 */
+    public static boolean isSmartPunctuationSymbolsEnabled(Context context) {
+        return shared(context).getBoolean(KEY_SMART_PUNCTUATION_SYMBOLS, true);
+    }
+
+    public static void setSmartPunctuationSymbolsEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_SMART_PUNCTUATION_SYMBOLS, enabled).apply();
+    }
+
+    private static void ensureSmartPunctuationSymbolsMigrated(Context context) {
+        android.content.SharedPreferences sp = shared(context);
+        if (sp.contains(KEY_SMART_PUNCTUATION_SYMBOLS_MIGRATED)) return;
+        boolean legacy = sp.getBoolean(KEY_SMART_PUNCTUATION_SYMBOLS, true);
+        sp.edit()
+                .putBoolean(KEY_SMART_PUNCTUATION_TITLES, legacy)
+                .putBoolean(KEY_SMART_PUNCTUATION_COLON, legacy)
+                .putBoolean(KEY_SMART_PUNCTUATION_QUOTES, legacy)
+                .putBoolean(KEY_SMART_PUNCTUATION_ELLIPSIS, legacy)
+                .putBoolean(KEY_SMART_PUNCTUATION_SYMBOLS_MIGRATED, true)
+                .apply();
+    }
+
+    public static boolean isSmartPunctuationTitlesEnabled(Context context) {
+        ensureSmartPunctuationSymbolsMigrated(context);
+        return shared(context).getBoolean(KEY_SMART_PUNCTUATION_TITLES, true);
+    }
+
+    public static void setSmartPunctuationTitlesEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_SMART_PUNCTUATION_TITLES, enabled).apply();
+    }
+
+    public static boolean isSmartPunctuationColonEnabled(Context context) {
+        ensureSmartPunctuationSymbolsMigrated(context);
+        return shared(context).getBoolean(KEY_SMART_PUNCTUATION_COLON, true);
+    }
+
+    public static void setSmartPunctuationColonEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_SMART_PUNCTUATION_COLON, enabled).apply();
+    }
+
+    public static boolean isSmartPunctuationQuotesEnabled(Context context) {
+        ensureSmartPunctuationSymbolsMigrated(context);
+        return shared(context).getBoolean(KEY_SMART_PUNCTUATION_QUOTES, true);
+    }
+
+    public static void setSmartPunctuationQuotesEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_SMART_PUNCTUATION_QUOTES, enabled).apply();
+    }
+
+    public static boolean isSmartPunctuationEllipsisEnabled(Context context) {
+        ensureSmartPunctuationSymbolsMigrated(context);
+        return shared(context).getBoolean(KEY_SMART_PUNCTUATION_ELLIPSIS, true);
+    }
+
+    public static void setSmartPunctuationEllipsisEnabled(Context context, boolean enabled) {
+        shared(context).edit().putBoolean(KEY_SMART_PUNCTUATION_ELLIPSIS, enabled).apply();
+    }
+
+    /** Titles learned from manually typed 《…》 pairs, newest first. */
+    public static List<String> getCustomTitles(Context context) {
+        return splitEntries(shared(context).getString(KEY_CUSTOM_TITLES, ""));
+    }
+
+    public static boolean addCustomTitle(Context context, String raw) {
+        String title = normalizeCustomTitle(raw);
+        if (title.isEmpty()) return false;
+        List<String> titles = new ArrayList<>(getCustomTitles(context));
+        titles.remove(title);
+        titles.add(0, title);
+        if (titles.size() > 500) {
+            titles = new ArrayList<>(titles.subList(0, 500));
+        }
+        shared(context).edit()
+                .putString(KEY_CUSTOM_TITLES, joinEntries(titles, false))
+                .apply();
+        return true;
+    }
+
+    private static String normalizeCustomTitle(String raw) {
+        if (raw == null) return "";
+        String title = raw.trim();
+        if (title.length() < 2 || title.length() > 40) return "";
+        for (int i = 0; i < title.length(); i++) {
+            char c = title.charAt(i);
+            if (c == '《' || c == '》' || c == '\n' || c == '\r' || c == '\t') {
+                return "";
+            }
+        }
+        boolean hasContent = false;
+        for (int i = 0; i < title.length(); ) {
+            int cp = title.codePointAt(i);
+            i += Character.charCount(cp);
+            int type = Character.getType(cp);
+            if (Character.isLetterOrDigit(cp) || type == Character.LETTER_NUMBER
+                    || type == Character.OTHER_NUMBER) {
+                hasContent = true;
+                break;
+            }
+        }
+        return hasContent ? title : "";
     }
 
     public static void setFloatingScalePercent(Context context, int percent) {

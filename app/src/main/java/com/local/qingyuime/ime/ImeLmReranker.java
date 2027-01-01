@@ -14,10 +14,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Optional 4M Chinese sentence reranker (chinese-ime-lm, Apache-2.0 weights).
@@ -25,9 +25,9 @@ import java.util.Map;
  * scores them after the committed text. This is the experimental, non-gated
  * path used for side-by-side testing.
  */
-public final class ImeLmReranker implements AutoCloseable {
+public final class ImeLmReranker implements ImeReranker {
     private static final int CONTEXT = 64;
-    private static final int MAX_CANDIDATES = 8;
+    private static final int MAX_CANDIDATES = 16;
     private static final int BOS = 2;
     private static final int UNK = 1;
 
@@ -71,7 +71,8 @@ public final class ImeLmReranker implements AutoCloseable {
     }
 
     public List<Candidate> rerank(String context, List<Candidate> input,
-                                  int compositionLength) throws Exception {
+                                  int compositionLength, Set<String> coreWords)
+            throws Exception {
         if (closed || session == null || input == null || input.size() < 2) return input;
         List<Integer> positions = new ArrayList<>();
         List<Candidate> selected = new ArrayList<>();
@@ -79,6 +80,10 @@ public final class ImeLmReranker implements AutoCloseable {
             Candidate c = input.get(i);
             if (c == null || c.text == null || c.text.isEmpty()) continue;
             if (c.consume != compositionLength) continue;
+            // The raw pinyin fallback (and English words) must be left alone:
+            // the Chinese token LM would score the letter string highly and
+            // could promote it above real Chinese candidates.
+            if (!containsHan(c.text)) continue;
             if (c.text.codePointCount(0, c.text.length()) > CONTEXT - 1) continue;
             positions.add(i);
             selected.add(c);
@@ -129,7 +134,7 @@ public final class ImeLmReranker implements AutoCloseable {
             Object raw = output.getValue();
             if (!(raw instanceof float[][][])) return input;
             float[][][] logits = (float[][][]) raw;
-            List<Scored> scored = new ArrayList<>();
+            double[] scores = new double[batch];
             for (int b = 0; b < batch; b++) {
                 double total = 0;
                 int n = targetLengths[b];
@@ -142,12 +147,12 @@ public final class ImeLmReranker implements AutoCloseable {
                     if (!(sum > 0) || !Double.isFinite(sum)) return input;
                     total += row[targetIds[b][j]] - (max + Math.log(sum));
                 }
-                scored.add(new Scored(selected.get(b), total / Math.max(1, n)));
+                scores[b] = total / Math.max(1, n);
             }
-            Collections.sort(scored, (a, b) -> Double.compare(b.score, a.score));
+            List<Integer> order = LmRerankPolicy.order(selected, scores, coreWords);
             List<Candidate> out = new ArrayList<>(input);
             for (int i = 0; i < positions.size(); i++) {
-                out.set(positions.get(i), scored.get(i).candidate);
+                out.set(positions.get(i), selected.get(order.get(i)));
             }
             return out;
         } finally {
@@ -168,14 +173,17 @@ public final class ImeLmReranker implements AutoCloseable {
         return id == null ? UNK : id;
     }
 
-    private static final class Scored {
-        final Candidate candidate;
-        final double score;
-
-        Scored(Candidate candidate, double score) {
-            this.candidate = candidate;
-            this.score = score;
+    private static boolean containsHan(String text) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            Character.UnicodeBlock block = Character.UnicodeBlock.of(cp);
+            if (block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
+                    || block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A) {
+                return true;
+            }
         }
+        return false;
     }
 
     @Override

@@ -17,6 +17,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
+import com.local.qingyuime.Prefs;
 import com.local.qingyuime.UiPalette;
 
 import java.util.ArrayList;
@@ -393,7 +394,8 @@ public final class HandwritingView extends View {
                         return true;
                     }
                     if (controlDown == CONTROL_DELETE && !deleteSwipeCleared
-                            && y < deleteDownY - dp(24f)) {
+                            && y < deleteDownY - dp(24f)
+                            && Prefs.isDeleteSwipeUpEnabled(getContext())) {
                         deleteSwipeCleared = true;
                         deleteRepeatFired = false;
                         controlPressed = -1;

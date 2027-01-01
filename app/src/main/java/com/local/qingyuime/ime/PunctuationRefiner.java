@@ -1,6 +1,7 @@
 package com.local.qingyuime.ime;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -13,6 +14,14 @@ import java.util.List;
  */
 public final class PunctuationRefiner {
     private PunctuationRefiner() {
+    }
+
+    public static final class Options {
+        public boolean titles = true;
+        public boolean colon = true;
+        public boolean quotes = true;
+        public boolean ellipsis = true;
+        public List<String> customTitles = Collections.emptyList();
     }
 
     private static final String[] QUESTION_WORDS = sortedByLength(new String[]{
@@ -40,13 +49,16 @@ public final class PunctuationRefiner {
     };
 
     private static final String[] HESITATION_ENDINGS = {
-            "呃", "嗯", "额", "那个", "这个", "就是"
+            "呃", "嗯", "额", "那个", "这个", "就是", "怎么说呢", "怎么讲",
+            "我想想", "让我想想", "等一下"
     };
 
     private static final String[] ELLIPSIS_ENDINGS = {
             "呃", "嗯", "额", "那个", "这个", "就是", "然后", "还有", "而且",
             "但是", "可是", "因为", "所以", "比如", "比如说", "如果", "虽然",
-            "不过", "只是"
+            "不过", "只是", "怎么讲", "怎么说呢", "让我想想", "我想一下",
+            "等一下", "另外", "还有就是", "尤其是", "特别是", "像是", "例如",
+            "比方说"
     };
 
     private static final String[] EXCLAMATION_PARTICLES = {
@@ -100,12 +112,73 @@ public final class PunctuationRefiner {
 
     /** Post-process one recognized Chinese result. Non-Chinese text is untouched. */
     public static String refine(String text) {
+        return refine(text, new Options());
+    }
+
+    /**
+     * @param includeSymbols legacy toggle for all symbol-level rules. When
+     *        false the sentence punctuation and ending rules still run.
+     */
+    public static String refine(String text, boolean includeSymbols) {
+        Options options = new Options();
+        options.titles = includeSymbols;
+        options.colon = includeSymbols;
+        options.quotes = includeSymbols;
+        options.ellipsis = includeSymbols;
+        return refine(text, options);
+    }
+
+    public static String refine(String text, Options options) {
         if (text == null || text.isEmpty()) return text;
         if (!containsCjk(text)) return text;
         if (!hasSpokenContent(text)) return text;
-        String s = normalizeEllipsis(text);
-        s = TitleLexicon.wrapTitles(s);
-        return refineSentences(s);
+        if (options == null) options = new Options();
+        String s = text;
+        if (options.ellipsis) {
+            s = normalizeEllipsis(s);
+            s = normalizeTrailingPause(s);
+        }
+        if (options.titles) s = TitleLexicon.wrapTitles(s, options.customTitles);
+        s = refineSentences(s, options.ellipsis);
+        if (options.colon || options.quotes) {
+            s = DialoguePunctuation.apply(s, options.colon, options.quotes);
+        }
+        return s;
+    }
+
+    /**
+     * Symbol-only enhancement used when voice punctuation is off. It does not
+     * add sentence-final punctuation, but still applies each enabled symbol
+     * rule (titles/colon/quotes/ellipsis).
+     */
+    public static String enhanceSymbols(String text, Options options) {
+        if (text == null || text.isEmpty()) return text;
+        if (!containsCjk(text)) return text;
+        if (!hasSpokenContent(text)) return text;
+        if (options == null) options = new Options();
+        if (!options.titles && !options.colon && !options.quotes && !options.ellipsis) {
+            return text;
+        }
+        String s = text;
+        if (options.ellipsis) s = applyEllipsisOnly(s);
+        if (options.titles) s = TitleLexicon.wrapTitles(s, options.customTitles);
+        if (options.colon || options.quotes) {
+            s = DialoguePunctuation.apply(s, options.colon, options.quotes);
+        }
+        return s;
+    }
+
+    /**
+     * Legacy title-only helper, without adding sentence punctuation or other
+     * symbol rules.
+     */
+    public static String refineSymbols(String text) {
+        Options options = new Options();
+        options.titles = true;
+        options.colon = false;
+        options.quotes = false;
+        options.ellipsis = false;
+        return enhanceSymbols(text, options);
     }
 
     public static boolean containsCjk(String text) {
@@ -171,13 +244,13 @@ public final class PunctuationRefiner {
             } else if (c == '.') {
                 int j = i;
                 while (j < n && text.charAt(j) == '.') j++;
-                if (j - i >= 3) out.append("……");
+                if (j - i >= 2) out.append("……");
                 else out.append(text, i, j);
                 i = j;
             } else if (c == '。') {
                 int j = i;
                 while (j < n && text.charAt(j) == '。') j++;
-                if (j - i >= 3) out.append("……");
+                if (j - i >= 2) out.append("……");
                 else out.append(text, i, j);
                 i = j;
             } else {
@@ -188,7 +261,49 @@ public final class PunctuationRefiner {
         return out.toString();
     }
 
-    private static String refineSentences(String text) {
+    private static String normalizeTrailingPause(String text) {
+        int end = text.length();
+        while (end > 0 && Character.isWhitespace(text.charAt(end - 1))) end--;
+        if (end <= 0) return text;
+        char c = text.charAt(end - 1);
+        if (c == '，' || c == ',' || c == '、') {
+            return text.substring(0, end - 1) + "……" + text.substring(end);
+        }
+        return text;
+    }
+
+    /**
+     * Ellipsis-only handling for when voice punctuation is off but the
+     * ellipsis toggle is on: normalize existing dots/ellipses, turn a trailing
+     * pause comma into an ellipsis, and finish clearly hesitant tails.
+     */
+    private static String applyEllipsisOnly(String text) {
+        String s = normalizeTrailingPause(normalizeEllipsis(text));
+        return appendEllipsisForUnfinishedTail(s);
+    }
+
+    private static String appendEllipsisForUnfinishedTail(String text) {
+        int end = text.length();
+        while (end > 0 && Character.isWhitespace(text.charAt(end - 1))) end--;
+        if (end <= 0) return text;
+        if (!Character.isLetterOrDigit(text.charAt(end - 1))) return text;
+        int start = end;
+        while (start > 0) {
+            char c = text.charAt(start - 1);
+            if (c == '。' || c == '！' || c == '？' || c == '…' || c == '，' || c == ','
+                    || c == '；' || c == ';' || c == '：' || c == ':' || c == '\n' || c == '\r') {
+                break;
+            }
+            start--;
+        }
+        String tail = cleanClause(text.substring(start, end));
+        if (looksLikeHesitation(tail) || looksLikeEllipsisTail(tail)) {
+            return text.substring(0, end) + "……" + text.substring(end);
+        }
+        return text;
+    }
+
+    private static String refineSentences(String text, boolean allowEllipsis) {
         StringBuilder out = new StringBuilder(text.length() + 8);
         int n = text.length();
         int start = 0;
@@ -196,26 +311,28 @@ public final class PunctuationRefiner {
         while (i < n) {
             char c = text.charAt(i);
             if (c == '。' || c == '？' || c == '！') {
-                out.append(refineSentence(text.substring(start, i), String.valueOf(c)));
+                out.append(refineSentence(text.substring(start, i), String.valueOf(c),
+                        allowEllipsis));
                 i++;
                 start = i;
             } else if (c == '…') {
                 int j = i;
                 while (j < n && text.charAt(j) == '…') j++;
                 String terminal = text.substring(i, j);
-                if (terminal.length() < 2) terminal = "……";
-                out.append(refineSentence(text.substring(start, i), terminal));
+                if (allowEllipsis && terminal.length() < 2) terminal = "……";
+                out.append(refineSentence(text.substring(start, i), terminal, allowEllipsis));
                 i = j;
                 start = j;
             } else {
                 i++;
             }
         }
-        if (start < n) out.append(refineSentence(text.substring(start), ""));
+        if (start < n) out.append(refineSentence(text.substring(start), "", allowEllipsis));
         return out.toString();
     }
 
-    private static String refineSentence(String content, String terminal) {
+    private static String refineSentence(String content, String terminal,
+                                         boolean allowEllipsis) {
         if (content == null) content = "";
         if (!hasSpokenContent(content)) {
             return content + (terminal == null ? "" : terminal);
@@ -234,11 +351,11 @@ public final class PunctuationRefiner {
         for (int i = 0; i < last; i++) {
             String clause = parts.get(i);
             out.append(clause);
-            out.append(internalMark(clause));
+            out.append(internalMark(clause, allowEllipsis));
         }
         String lastClause = parts.get(last);
         out.append(lastClause);
-        out.append(chooseTerminal(lastClause, terminal));
+        out.append(chooseTerminal(lastClause, terminal, allowEllipsis));
         return out.toString();
     }
 
@@ -267,23 +384,24 @@ public final class PunctuationRefiner {
         return parts;
     }
 
-    private static String internalMark(String clause) {
+    private static String internalMark(String clause, boolean allowEllipsis) {
         String c = cleanClause(clause);
         if (c.isEmpty()) return "，";
         if (looksLikeQuestion(c)) return "？";
         if (looksLikeExclamation(c)) return "！";
-        if (looksLikeHesitation(c)) return "……";
+        if (allowEllipsis && looksLikeHesitation(c)) return "……";
         return "，";
     }
 
-    private static String chooseTerminal(String lastClause, String terminal) {
+    private static String chooseTerminal(String lastClause, String terminal,
+                                         boolean allowEllipsis) {
         if (terminal != null && !terminal.isEmpty() && !"。".equals(terminal)) {
             return terminal;
         }
         String c = cleanClause(lastClause);
         if (looksLikeQuestion(c)) return "？";
         if (looksLikeExclamation(c)) return "！";
-        if (looksLikeEllipsisTail(c)) return "……";
+        if (allowEllipsis && looksLikeEllipsisTail(c)) return "……";
         return "。";
     }
 

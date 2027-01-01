@@ -11,6 +11,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
+import com.local.qingyuime.Prefs;
 import com.local.qingyuime.UiPalette;
 
 import java.util.ArrayList;
@@ -331,8 +332,10 @@ public final class SymbolPanelView extends View {
                     if (!scrolling && !swiping && dy > hideThreshold
                             && dy > Math.abs(dx) * 1.2f && downScroll <= 0.5f) {
                         clearPressed();
-                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                        if (callbacks != null) callbacks.onHideKeyboard();
+                        if (Prefs.isSwipeDownHideEnabled(getContext())) {
+                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                            if (callbacks != null) callbacks.onHideKeyboard();
+                        }
                         return true;
                     }
                     if (!scrolling && !swiping) {

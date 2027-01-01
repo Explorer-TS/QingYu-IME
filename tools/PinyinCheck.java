@@ -1,9 +1,14 @@
 import com.local.qingyuime.ime.Candidate;
 import com.local.qingyuime.ime.EnglishDictionary;
+import com.local.qingyuime.ime.LatinFallback;
+import com.local.qingyuime.ime.LmRerankPolicy;
+import com.local.qingyuime.ime.Page;
 import com.local.qingyuime.ime.PinyinEngine;
 import java.io.FileInputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class PinyinCheck {
     static int failed = 0;
@@ -85,6 +90,78 @@ public class PinyinCheck {
         expect(e, false, "shangdu", null, "上都");
         expect(e, false, "duyun", null, "都匀");
         expect(e, false, "jian", null, "键");
+        expect(e, false, "bengcu", "崩殂", null);
+        expect(e, false, "zhongdaobengcu", "中道崩殂", null);
+        expect(e, false, "xiandichuangyeweiban", "先帝创业未半", null);
+        expect(e, false, "xiandichuangyeweibanerzhongdaobengcu",
+                "先帝创业未半而中道崩殂", null);
+        expect(e, false, "xilianyi", "洗脸仪", null);
+        expect(e, false, "luoxiayuguwuqifei", "落霞与孤鹜齐飞", null);
+        expect(e, false, "gengshangyicenglou", "更上一层楼", null);
+        expect(e, false, "jinshuiloutaixiandeyue", "近水楼台先得月", null);
+        expect(e, false, "yyds", "yyds", null);
+        expect(e, false, "emo", "emo", null);
+        expect(e, false, "made", "妈的", null);
+        expect(e, false, "shabi", "傻逼", null);
+        expect(e, false, "caonima", "操你妈", null);
+        expect(e, false, "chiguaqunzhong", "吃瓜群众", null);
+        expect(e, false, "sima", null, "死妈");
+        expect(e, false, "yunshanfu", null, "云闪付");
+        expect(e, false, "weilai", null, "蔚来");
+        expect(e, false, "yibaodianzipingzheng", null, "医保电子凭证");
+        expect(e, false, "jiaoshizigezheng", null, "教师资格证");
+        expect(e, false, "emole", "emo了", null);
+        expect(e, false, "shuanq", "栓Q", null);
+        expect(e, false, "eryingzhangnitaniangdeyidalipaone",
+                "二营长，你他娘的意大利炮呢", null);
+        expect(e, false, "changjiangchangjiangwoshihuanghe",
+                "长江长江，我是黄河", null);
+        expect(e, false, "dnadongle", "DNA动了", null);
+        expect(e, false, "linlangmanmu", "琳琅满目", null);
+        List<Candidate> idiomAll = e.candidatesForPinyin("linlangmanmu", 100);
+        boolean idiomJunk = false;
+        for (Candidate c : idiomAll) {
+            if ("林浪漫目".equals(c.text) || "林浪漫木".equals(c.text)
+                    || "林浪漫墓".equals(c.text)) {
+                idiomJunk = true;
+            }
+        }
+        System.out.println((idiomJunk ? "FAIL" : "OK  ")
+                + " no composed junk for linlangmanmu");
+        if (idiomJunk) failed++;
+        List<Candidate> mingtianAll = e.candidatesForPinyin("mingtian", 100);
+        boolean mingtianJunk = false;
+        for (Candidate c : mingtianAll) {
+            if ("命题按".equals(c.text) || "命题安".equals(c.text)
+                    || "名提案".equals(c.text)) {
+                mingtianJunk = true;
+            }
+        }
+        System.out.println((mingtianJunk ? "FAIL" : "OK  ")
+                + " no composed junk for mingtian");
+        if (mingtianJunk) failed++;
+        List<Candidate> jianyiAll = e.candidatesForPinyin("jianyi", 100);
+        boolean jianyiExtra = false;
+        for (Candidate c : jianyiAll) {
+            if ("冀安怡".equals(c.text)) jianyiExtra = true;
+        }
+        System.out.println((jianyiExtra ? "FAIL" : "OK  ")
+                + " coverage-only junk hidden when a full dictionary word exists");
+        if (jianyiExtra) failed++;
+        List<Candidate> idiomCandidates = new ArrayList<>();
+        idiomCandidates.add(new Candidate("琳琅满目", 12));
+        idiomCandidates.add(new Candidate("林浪漫目", 12));
+        idiomCandidates.add(new Candidate("林浪漫木", 12));
+        Set<String> coreIdioms = new HashSet<>();
+        coreIdioms.add("琳琅满目");
+        List<Integer> idiomOrder = LmRerankPolicy.order(
+                idiomCandidates, new double[]{-7.43, -6.60, -6.50}, coreIdioms);
+        boolean protectedIdiomFirst = idiomOrder.size() == 3
+                && idiomOrder.get(0) == 0 && idiomOrder.get(1) == 2
+                && idiomOrder.get(2) == 1;
+        System.out.println((protectedIdiomFirst ? "OK  " : "FAIL")
+                + " LM rerank keeps core idiom 琳琅满目 ahead of 林浪漫目");
+        if (!protectedIdiomFirst) failed++;
         expect(e, false, "chongzhi", "重置", null);
         expect(e, false, "wenquxing", "文曲星", null);
         expect(e, false, "w", "我", "w");
@@ -134,6 +211,43 @@ public class PinyinCheck {
         expect(e, false, "jinwantianqi", "今晚天气", null);
         expect(e, false, "woxiangqubeijing", "我想去北京", null);
         expect(e, false, "zheshishenme", "这是什么", null);
+        // 4.6.0: modern dictionary coverage and long-phrase sentence guesses.
+        expect(e, false, "mohai", "墨海", null);
+        expect(e, false, "baocuo", "报错", null);
+        expect(e, false, "houduan", "后端", null);
+        expect(e, false, "womashangdao", "我马上到", null);
+        expect(e, false, "nengkuaidianma", "能快点吗", null);
+        expect(e, false, "woyihuiergeinidadianhua", "我一会儿给你打电话", null);
+        expect(e, false, "niyaochifanma", null, "你要吃饭吗");
+        expect(e, false, "shoujimeidianle", null, "手机没电了");
+        expect(e, false, "woyaoemole", "我要emo了", null);
+        List<Candidate> emo = e.candidatesForPinyin("emole", 5);
+        boolean emoReadingOk = !emo.isEmpty() && "emo le".equals(emo.get(0).reading);
+        System.out.println((emoReadingOk ? "OK  " : "FAIL")
+                + " mixed-word reading is syllable-spaced: "
+                + (emo.isEmpty() ? "<none>" : emo.get(0).reading));
+        if (!emoReadingOk) failed++;
+        List<Candidate> eChars = e.candidatesForPinyin("e", 10);
+        List<Candidate> moChars = e.candidatesForPinyin("mo", 10);
+        boolean rareCharDown = eChars.stream().noneMatch(x -> "鄂".equals(x.text))
+                && moChars.stream().noneMatch(x -> "銆".equals(x.text));
+        System.out.println((rareCharDown ? "OK  " : "FAIL")
+                + " rare glyphs 鄂/銆 not in top sentence chars");
+        if (!rareCharDown) failed++;
+        boolean knowsWords = e.containsWord("墨海") && e.containsWord("报错")
+                && !e.containsWord("瞎编词");
+        System.out.println((knowsWords ? "OK  " : "FAIL") + " dictionary word membership");
+        if (!knowsWords) failed++;
+        boolean rawPolicy = LatinFallback.keepOnSpace(Page.CN_QWERTY, "nihao")
+                && !LatinFallback.keepOnSpace(Page.CN_QWERTY, "ni3hao")
+                && !LatinFallback.keepOnSpace(Page.EN_QWERTY, "hello")
+                && LatinFallback.keepOnEnglishSwitch(false, Page.CN_QWERTY, "hello")
+                && LatinFallback.keepOnEnglishSwitch(false, Page.WUBI, "abc")
+                && !LatinFallback.keepOnEnglishSwitch(false, Page.T9, "123")
+                && !LatinFallback.keepOnEnglishSwitch(true, Page.CN_QWERTY, "hello");
+        System.out.println((rawPolicy ? "OK  " : "FAIL")
+                + " Latin fallback keeps 26-key/letter pages as English");
+        if (!rawPolicy) failed++;
         // Trailing partial syllable must not produce a full-sentence guess.
         boolean partialGuess = false;
         for (Candidate x : e.candidatesForPinyin("woxiangq", 100)) {

@@ -1276,7 +1276,14 @@ public final class ImeView extends LinearLayout {
             }
             setCandidateBarHeight(0);
             candidateBar.setVisibility(GONE);
-            if (morsePanel != null) morsePanel.setVisibility(VISIBLE);
+            // Idle Morse shows the top function keys, just like other modes.
+            // The prediction panel only takes the strip while dots/dashes (or
+            // candidates for them) are present; once a candidate is committed
+            // and the composition is empty, the function row returns.
+            boolean morseActive = !lastComposing.isEmpty() || !lastCandidates.isEmpty();
+            if (morsePanel != null) {
+                morsePanel.setVisibility(morseActive ? VISIBLE : GONE);
+            }
             return;
         }
         if (morsePanel != null) morsePanel.setVisibility(GONE);
@@ -1457,13 +1464,6 @@ public final class ImeView extends LinearLayout {
             inputStrip.setVisibility(VISIBLE);
             return;
         }
-        if (currentPage == Page.MORSE) {
-            inputPreview.setText("");
-            inputPreview.setVisibility(GONE);
-            inputActionBar.setVisibility(GONE);
-            inputStrip.setVisibility(GONE);
-            return;
-        }
         // The candidate bar's top pinyin row is the preview. While composing
         // (or while a paste suggestion is showing) the function row is hidden,
         // so there is no duplicate pinyin preview row below it.
@@ -1552,7 +1552,7 @@ public final class ImeView extends LinearLayout {
                 item.setOrientation(LinearLayout.VERTICAL);
                 item.setGravity(Gravity.CENTER);
                 item.setClickable(true);
-                item.setPadding(dp(3), 0, dp(3), 0);
+                item.setPadding(dp(6), 0, dp(6), 0);
                 item.setOnClickListener(v -> {
                     if (callback != null) callback.onCandidate(candidate);
                 });
@@ -1573,7 +1573,6 @@ public final class ImeView extends LinearLayout {
                         readingView.setTextColor(palette.text);
                         readingView.setTextSize((compact ? 8.4f : 8.8f) * heightScale);
                     }
-                    readingView.setMaxWidth(Math.round(dp(120f * heightScale)));
                     item.addView(readingView, new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT));

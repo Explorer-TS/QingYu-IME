@@ -15,7 +15,7 @@ fi
 # 4.0.0: X-ASR/SenseVoice/FireRedPunc/ct-punc/MacBERT are distributed as
 # downloadable model packs (tools/build_model_packs.py). Only base assets go
 # into the APK; the native runtimes and small models stay embedded.
-VERSION=4.5.1
+VERSION=4.21.0
 OUT=dist/mohai-ime-${VERSION}.apk
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 BT="${QINGYU_BUILD_TOOLS:-$SDK_ROOT/build-tools/34.0.0}"
@@ -32,6 +32,10 @@ fi
 
 for required in \
     app/src/main/assets/ime-lm-4m.onnx \
+    app/src/main/assets/ime-lm-8m.ort \
+    app/src/main/assets/ime-lm-8m-model.json \
+    app/src/main/assets/ime-lm-8m-vocab.json \
+    app/src/main/assets/dict/classical-quotes.txt \
     app/src/main/assets/ochwpro.onnx \
     app/src/main/assets/mbv2_aug.int8.ncnn.bin \
     app/src/main/assets/lid/lid176.int8.onnx; do
@@ -88,7 +92,7 @@ q "$BT/aapt2" link -o build/base.apk -I "$AJAR" \
 
 echo '[3/7] javac'
 find app/src/main/java build/gen -name '*.java' | sort > build/sources.txt
-javac -source 8 -target 8 -encoding UTF-8 -classpath "$AJAR:app/libs/sherpa-onnx-2.0.4.jar:app/libs/kotlin-stdlib-1.9.24.jar:app/libs/vosk-android-0.3.75.jar:app/libs/jna-5.13.0.jar:app/libs/onnxruntime-android-1.28.0.jar" \
+javac -source 8 -target 8 -encoding UTF-8 -classpath "$AJAR:app/libs/sherpa-onnx-2.0.4.jar:app/libs/kotlin-stdlib-1.9.24.jar:app/libs/vosk-android-0.3.75.jar:app/libs/jna-5.13.0.jar:app/libs/onnxruntime-android-1.28.0.jar:app/libs/tinyasr-android-0.1.1.jar" \
   -d build/classes @build/sources.txt > build/javac.log 2>&1 || { cat build/javac.log; exit 1; }
 grep -vE 'bootstrap class path|source value 8|target value 8' build/javac.log || true
 
@@ -97,7 +101,7 @@ echo '[4/7] d8'
   $(find build/classes -name '*.class') \
   app/libs/sherpa-onnx-2.0.4.jar app/libs/kotlin-stdlib-1.9.24.jar \
   app/libs/vosk-android-0.3.75.jar app/libs/jna-5.13.0.jar \
-  app/libs/onnxruntime-android-1.28.0.jar
+  app/libs/onnxruntime-android-1.28.0.jar app/libs/tinyasr-android-0.1.1.jar
 cd build/dex && zip -q ../base.apk classes.dex && cd ../..
 
 echo '[5/7] add arm64 native library'
@@ -111,6 +115,8 @@ cp app/src/main/lib/arm64-v8a/libsherpa-onnx-jni.so build/stage/lib/arm64-v8a/
 cp app/src/main/lib/arm64-v8a/libvosk.so build/stage/lib/arm64-v8a/
 cp app/src/main/lib/arm64-v8a/libjnidispatch.so build/stage/lib/arm64-v8a/
 cp app/src/main/lib/arm64-v8a/libonnxruntime4j_jni.so build/stage/lib/arm64-v8a/
+cp app/src/main/lib/arm64-v8a/libtinyasr.so build/stage/lib/arm64-v8a/
+cp app/src/main/lib/arm64-v8a/libtinyasr_jni.so build/stage/lib/arm64-v8a/
 cd build/stage && zip -q -r ../base.apk lib && cd ../..
 
 echo '[6/7] zipalign'

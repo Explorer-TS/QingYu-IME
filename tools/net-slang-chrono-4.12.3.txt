@@ -1,0 +1,418 @@
+# 4.12.3 按时间顺序补全的中文网络词条（来自 MIT dsh-net-slang 1.2.2 的剩余词条/别名）
+# 只收含中文、未进入主词库的 2 字以上词条；忽略单字、占位符模板、纯英文和“一个汉字+标点”的碎片。
+# 格式：词<TAB>拼音串<TAB>词频。拼音串用于整串输入；标点/空格保留在候选词里但拼音会跳过它们。
+# 年份：1976
+长江长江，我是黄河	changjiangchangjiangwoshihuanghe	800
+# 年份：1986
+大师兄，师父被妖怪抓走了	dashixiongshifubeiyaoguaizhuazoule	800
+妖怪，哪里走	yaoguainalizou	800
+# 年份：1990
+做人呢，最紧要嘅	zuorennezuijinyaokai	800
+考考考，老师的法宝	kaokaokaolaoshidefabao	800
+说你行你就行，不行也行	shuonixingnijiuxingbuxingyexing	800
+队长，别开枪	duizhangbiekaiqiang	800
+# 年份：1993
+禀夫人，小人本住在苏州的城边	bingfurenxiaorenbenzhuzaisuzhoudechengbian	800
+问苍茫大地，谁主沉浮	wencangmangdadishuizhuchenfu	800
+# 年份：1994
+皓首匹夫，苍髯老贼	haoshoupifucangranlaozei	800
+# 年份：1995
+你看，那个人样子好怪	nikannagerenyangzihaoguai	800
+# 年份：1999
+亚古兽，进化	yagushoujinhua	800
+后来 我总算学会了如何去爱	houlaiwozongsuanxuehuileruhequai	800
+暴龙兽，超进化	baolongshouchaojinhua	800
+点头yes摇头no	diantouyesyaotouno	800
+狼烟起 江山北望	langyanqijiangshanbeiwang	800
+# 年份：2004
+2002年的第一场雪	erlinglingerniandediyichangxue	800
+21世纪什么最贵	eryishijishenmezuigui	800
+亲爱的 你慢慢飞	qinaidenimanmanfei	800
+包租婆，怎么突然之间没水啦	baozupozenmeturanzhijianmeishuila	800
+# 年份：2005
+二营长，你他娘的意大利炮呢	eryingzhangnitaniangdeyidalipaone	800
+我叫夏雪，我叫夏雨	wojiaoxiaxuewojiaoxiayu	800
+我在仰望 月亮之上	wozaiyangwangyueliangzhishang	800
+那一夜 你没有拒绝我	nayiyenimeiyoujujuewo	800
+# 年份：2009
+人死了，钱没花了	rensileqianmeihuale	800
+如果有一天 我老无所依	ruguoyouyitianwolaowusuoyi	800
+# 年份：2011
+啊，五环，你比四环多一环	awuhuannibisihuanduoyihuan	800
+# 年份：2012
+元芳，你怎么看	yuanfangnizenmekan	800
+# 年份：2013
+你的下一句话是——	nidexiayijuhuashi	800
+# 年份：2014
+你在南方的艳阳里 大雪纷飞	nizainanfangdeyanyanglidaxuefenfei	800
+我王境泽就是饿死，死外边，从这跳下去	wowangjingzejiushiesisiwaibiancongzhetiaoxiaqu	800
+摩擦 摩擦	mocamoca	800
+# 年份：2015
+啊，五环	awuhuan	800
+当你老了 头发白了	dangnilaoletoufabaile	800
+# 年份：2017
+一刀999	yidaojiujiujiu	800
+团长，你在干什么啊团长	tuanzhangnizaiganshenmeatuanzhang	800
+大家好，我是渣渣辉	dajiahaowoshizhazhahui	800
+# 年份：2018
+干干巴巴，麻麻赖赖	ganganbabamamalailai	800
+# 年份：2019
+道路千万条，安全第一条	daoluqianwantiaoanquandiyitiao	800
+# 年份：2020
+T人	tren	800
+mark一下	markyixia	800
+你拍1	nipaiyi	800
+你说的对，但是	nishuodeduidanshi	800
+你说的对，但是《原神》……	nishuodeduidanshiyuanshen	800
+四斤大豆，三根皮带	sijindadousangenpidai	800
+就这？	jiuzhe	800
+干啥啥不行，吃饭第一名	ganshashabuxingchifandiyiming	800
+惊雷 这通天修为天塌地陷紫金锤	jingleizhetongtianxiuweitiantadixianzijinchui	800
+我yue了	woyuele	800
+我大意了，没有闪	wodayilemeiyoushan	800
+拍1	paiyi	800
+敌羞，吾去脱他衣	dixiuwuqutuotayi	800
+淡黄的长裙，蓬松的头发	danhuangdezhangqunpengsongdetoufa	800
+深藏blue	shencangblue	800
+猪b	zhub	800
+笑yue了	xiaoyuele	800
+给爷整yue了	geiyezhengyuele	800
+这波啊，这波是	zheboazheboshi	800
+# 年份：2021
+321上链接	saneryishanglianjie	800
+3、2、1，上链接	saneryishanglianjie	800
+DNA动了	dnadongle	800
+Super idol 的笑容	superidoldexiaorong	800
+privilege文学	privilegewenxue	800
+san值	sanzhi	800
+san值狂掉	sanzhikuangdiao	800
+世界聚焦于你！	shijiejujiaoyuni	800
+伤害性不大，侮辱性极强	shanghaixingbudawuruxingjiqiang	800
+伤害性不高，侮辱性极强	shanghaixingbugaowuruxingjiqiang	800
+刻进DNA	kejindna	800
+宁睡曹县一张床，不买上海一套房	ningshuicaoxianyizhangchuangbumaishanghaiyitaofang	800
+山本，我日你先人	shanbenworinixianren	800
+心疼 gie gie	xintenggiegie	800
+我们一起打疫苗，一起苗苗苗苗苗	womenyiqidayimiaoyiqimiaomiaomiaomiaomiao	800
+我看不懂，但我大受震撼	wokanbudongdanwodashouzhenhan	800
+掉san	diaosan	800
+掉san值	diaosanzhi	800
+杀伤力不大，侮辱性极强	shashanglibudawuruxingjiqiang	800
+红伞伞，白杆杆	hongsansanbaigangan	800
+请党放心，强国有我	qingdangfangxinqiangguoyouwo	800
+# 年份：2022
+00后上岗	linglinghoushanggang	800
+00后整顿职场	linglinghouzhengdunzhichang	800
+V我50	vwowuling	800
+barbecue了	barbecuele	800
+v我50	vwowuling	800
+他在CPU你	tazaicpuni	800
+他在KTV你	tazaiktvni	800
+优雅，太优雅了	youyataiyouyale	800
+公屏扣1	gongpingkouyi	800
+在的话扣1	zaidehuakouyi	800
+完了芭比Q了	wanlebabiqle	800
+建议得很好，下次不要再建议了	jianyidehenhaoxiacibuyaozaijianyile	800
+我是云南的，云南怒江的	woshiyunnandeyunnannujiangde	800
+扣1	kouyi	800
+扣个1	kougeyi	800
+早C晚A	zaocwana	800
+早coffee晚alcohol	zaocoffeewanalcohol	800
+毕业（裁员）	biyecaiyuan	800
+社畜式早C晚A	shechushizaocwana	800
+芭比Q了	babiqle	800
+这人能处，有事儿真上	zherennengchuyoushierzhenshang	800
+# 年份：2023
+79元花西币	qijiuyuanhuaxibi	800
+e人	eren	800
+e人e事	ereneshi	800
+i人	iren	800
+i人e人	ireneren	800
+不是羽绒服买不起，而是军大衣更有性价比	bushiyurongfumaibuqiershijundayigengyouxingjiabi	800
+原神，启动！	yuanshenqidong	800
+啊？弹幕	adanmu	800
+往前看，别回头	wangqiankanbiehuitou	800
+我姓石，执笔写词犹如骏马在奔驰	woxingshizhibixieciyourujunmazaibenchi	800
+我这一生如履薄冰，你说我能走到对岸吗	wozheyishengrulvbobingnishuowonengzoudaoduianma	800
+村BA	cunba	800
+村BA篮球赛	cunbalanqiusai	800
+生命体征平稳，精神状态良好	shengmingtizhengpingwenjingshenzhuangtailianghao	800
+风浪越大，鱼越贵	fenglangyuedayuyuegui	800
+# 年份：2024
+00后发疯工牌	linglinghoufafenggongpai	800
+45°人	siwuren	800
+45°人生	siwurensheng	800
+45°青年	siwuqingnian	800
+KTV你	ktvni	800
+Manner咖啡打工人	mannerkafeidagongren	800
+NPC底层代码	npcdicengdaima	800
+NPC文学	npcwenxue	800
+PPT你	pptni	800
+UFO你	ufoni	800
+strong哥	strongge	800
+strong姐	strongjie	800
+三折叠，怎么折，都有面	sanzhediezenmezhedouyoumian	800
+不苦不累，高三无味	bukubuleigaosanwuwei	800
+人生就是要充满passion	renshengjiushiyaochongmanpassion	800
+人生需要passion	renshengxuyaopassion	800
+他们都不看好你，可你偏偏最争气	tamendoubukanhaonikenipianpianzuizhengqi	800
+你好，我有一个帽衫	nihaowoyouyigemaoshan	800
+你真是饿了，什么都吃得下	nizhenshieleshenmedouchidexia	800
+再颠簸的生活，也要闪亮地过呀	zaidianbodeshenghuoyeyaoshanliangdiguoya	800
+动物园walk	dongwuyuanwalk	800
+厕所10分钟效应	cesuoyilingfenzhongxiaoying	800
+句句有回应，事事没着落	jujuyouhuiyingshishimeizhuoluo	800
+嘴角比AK还难压	zuijiaobiakhainanya	800
+嘻嘻，不嘻嘻	xixibuxixi	800
+头好痒，要长脑子了	touhaoyangyaozhangnaozile	800
+尔滨，你让我感到陌生	erbinnirangwogandaomosheng	800
+微do	weido	800
+微do，百分之四十	weidobaifenzhisishi	800
+我是NPC	woshinpc	800
+我要diss你	woyaodissni	800
+所有人都不看好你，偏偏你最争气	suoyourendoubukanhaonipianpiannizuizhengqi	800
+日均想辞职99次	rijunxiangcizhijiujiuci	800
+涂山，我罩的，懂？	tushanwozhaodedong	800
+精装朋友圈，毛坯人生	jingzhuangpengyouquanmaopirensheng	800
+请清风送鼓声，请苍天鉴忠奸	qingqingfengsonggushengqingcangtianjianzhongjian	800
+请苍天，鉴忠奸	qingcangtianjianzhongjian	800
+谢帝谢帝我要diss你	xiedixiediwoyaodissni	800
+麦琳我blue了	mailinwobluele	800
+# 年份：2025
+0元购	lingyuangou	800
+0元购奶茶	lingyuangounaicha	800
+0州	lingzhou	800
+2025年度弹幕	erlingerwuniandudanmu	800
+8.8万邀请码	babawanyaoqingma	800
+AI体	aiti	800
+AI味	aiwei	800
+AI味儿	aiweier	800
+AI外国山海经	aiwaiguoshanhaijing	800
+AI算命	aisuanming	800
+AI腔	aiqiang	800
+CP粉	cpfen	800
+CS2锻刀大赛	cserduandaodasai	800
+DeepSeek算命	deepseeksuanming	800
+GO学长	goxuezhang	800
+GO学长瓦学弟	goxuezhangwaxuedi	800
+Manus邀请码	manusyaoqingma	800
+NPC式同事	npcshitongshi	800
+crossover很哟西	crossoverhenyoxi	800
+go go go 出发喽	gogogochufalou	800
+gogogo出发咯	gogogochufage	800
+gogogo出发喽	gogogochufalou	800
+high价	highjia	800
+h价	hjia	800
+一bu难求	yibunanqiu	800
+九键vs26键	jiujianvserliujian	800
+京东独家DUA	jingdongdujiadua	800
+从从容容、游刃有余，匆匆忙忙、连滚带爬	congcongrongrongyourenyouyucongcongmangmangliangundaipa	800
+你可能不认识我，但一定……	nikenengburenshiwodanyiding	800
+别墅里面唱K	bieshulimianchangk	800
+别墅里面唱k	bieshulimianchangk	800
+南山南好写～	nanshannanhaoxie	800
+南师北调（南水北调谐音）	nanshibeidiaonanshuibeitiaoxieyin	800
+去 AI 味	quaiwei	800
+友谊第十四，比赛第一	youyidishisibisaidiyi	800
+只逛得起B1B2	zhiguangdeqibyiber	800
+听说苏州本来谈好了姆巴佩因为没有机场谈崩了	tingshuosuzhoubenlaitanhaolemubapeiyinweimeiyoujichangtanbengle	800
+哪吒2百亿补贴	nezhaerbaiyibutie	800
+回答我look in my eyes	huidawolookinmyeyes	800
+回答我，look in my eyes	huidawolookinmyeyes	800
+大东北我的家乡（格莱美版）	dadongbeiwodejiaxianggelaimeiban	800
+天才dunk和他的四个破绽	tiancaidunkhetadesigepozhan	800
+天雷滚滚我好怕怕，劈得我浑身掉渣渣	tianleigungunwohaopapapidewohunshendiaozhazha	800
+天，菩萨	tianpusa	800
+太n了	tainle	800
+头晕晕的感觉缺点维生素RMB	touyunyundeganjuequedianweishengsurmb	800
+如何呢，又能怎	ruheneyounengzen	800
+如果阁下不怎么会踢球，写试卷也是我的强项	ruguogexiabuzenmehuitiqiuxieshijuanyeshiwodeqiangxiang	800
+小达伦·沃特金斯	xiaodalunwotejinsi	800
+库里MVP之歌	kulimvpzhige	800
+我本是辅助，今晚来打野	wobenshifuzhujinwanlaidaye	800
+我爸得了MVP	wobadelemvp	800
+我爸得了MVP，你妈就是躺赢狗	wobadelemvpnimajiushitangyinggou	800
+我老爸得了MVP	wolaobadelemvp	800
+有的兄弟，有的有的	youdexiongdiyoudeyoude	800
+来offer	laioffer	800
+来财，来	laicailai	800
+比赛第一，友谊第十四	bisaidiyiyouyidishisi	800
+毛坯人生 vs 精装朋友圈	maopirenshengvsjingzhuangpengyouquan	800
+没有假球，全是世仇	meiyoujiaqiuquanshishichou	800
+灵魂电量1%	linghundianliangyi	800
+炸鸡纯恨CP	zhajichunhencp	800
+爱你老己，明天见	ainilaojimingtianjian	800
+牢A	laoa	800
+独家就是DUA	dujiajiushidua	800
+相约12月31日黑夜大坝	xiangyueyieryuesanyiriheiyedaba	800
+秧BOT	yangbot	800
+秧歌star	yanggestar	800
+第一杯，敬自己	diyibeijingziji	800
+红豆生南国，梓渝是男模	hongdoushengnanguoziyushinanmo	800
+红豆生南国，河南生男模	hongdoushengnanguohenanshengnanmo	800
+给AI过八字	geiaiguobazi	800
+维生素RMB	weishengsurmb	800
+缺维生素RMB	queweishengsurmb	800
+美美Sunday	meimeisunday	800
+老爸得了MVP	laobadelemvp	800
+肝火太旺，喝点丝瓜汤	ganhuotaiwanghediansiguatang	800
+误闯天家（辞·九门回忆）	wuchuangtianjiacijiumenhuiyi	800
+误闯天家，劝余放下手中砂	wuchuangtianjiaquanyufangxiashouzhongsha	800
+请输入文本…	qingshuruwenben	800
+谁在陷害，谁在栽赃	shuizaixianhaishuizaizaizang	800
+还吃！收你们来了	haichishounimenlaile	800
+还吃，收你们来了	haichishounimenlaile	800
+颗秒~邦邦邦邦	kemiaobangbangbangbang	800
+麦门对KFC贴脸开大	maimenduikfctieliankaida	800
+黑塔女士，举世无双	heitanvshijushiwushuang	800
+# 年份：2026
+0-22应援牌	lingereryingyuanpai	800
+00后大师	linglinghoudashi	800
+0比22	lingbierer	800
+2026北极熊	erlingerliubeijixiong	800
+2026年度最佳死亡音效	erlingerliunianduzuijiasiwangyinxiao	800
+2026年的第一个烂梗	erlingerliuniandediyigelangeng	800
+2026春节走亲戚统一话术	erlingerliuchunjiezouqinqitongyihuashu	800
+2027第一签	erlingerqidiyiqian	800
+2027第一签怎么这么懂我	erlingerqidiyiqianzenmezhemedongwo	800
+22号审讯室	ererhaoshenxunshi	800
+22哥	ererge	800
+26版西游记	erliubanxiyouji	800
+30倍杠杆做空闺蜜	sanlingbeigangganzuokongguimi	800
+7352元票房没有万	qisanwueryuanpiaofangmeiyouwan	800
+8月的第一杯奶茶	bayuedediyibeinaicha	800
+930逃课	jiusanlingtaoke	800
+9·30逃课	jiusanlingtaoke	800
+9月30号逃课	jiuyuesanlinghaotaoke	800
+AI 人设	airenshe	800
+AI 娘宇宙	ainiangyuzhou	800
+AI 搭子	aidazi	800
+AI 泔水	aiganshui	800
+AI 自己坦白没有手脚	aizijitanbaimeiyoushoujiao	800
+AI 降智	aijiangzhi	800
+AI 降智短剧	aijiangzhiduanju	800
+AI人格	airenge	800
+AI你倒是去洗碗啊	ainidaoshiquxiwana	800
+AI在搞艺术，人类在洗碗	aizaigaoyishurenleizaixiwan	800
+AI漫剧	aimanju	800
+AR正太扭腰舞	arzhengtainiuyaowu	800
+Bin哥你看我皮肤那事儿	bingenikanwopifunashier	800
+Bin哥皮肤	bingepifu	800
+B站拜年纪	bzhanbainianji	800
+B站鱼灾	bzhanyuzai	800
+Claude 大小姐	claudedaxiaojie	800
+DNA觉醒	dnajuexing	800
+D老师	dlaoshi	800
+GTA流感	gtaliugan	800
+Lisa螃蟹舞	lisapangxiewu	800
+MJ暗号	mjanhao	800
+MJ梗	mjgeng	800
+MJ蜘蛛侠暗号	mjzhizhuxiaanhao	800
+MJ，MJ，你快回来吧	mjmjnikuaihuilaiba	800
+OPC元年	opcyuannian	800
+Rude变脸	rudebianlian	800
+SBTI人格测试	sbtirengeceshi	800
+SBTI测试	sbticeshi	800
+Zhen珠奶茶	zhenzhunaicha	800
+mj你快回来吧	mjnikuaihuilaiba	800
+vibe 一个	vibeyige	800
+……后，我们就这样变脸	houwomenjiuzheyangbianlian	800
+下次回来就是2027年了	xiacihuilaijiushierlingerqinianle	800
+不知道，我的身材很曼妙	buzhidaowodeshencaihenmanmiao	800
+中式DNA	zhongshidna	800
+中式DNA动了	zhongshidnadongle	800
+中式DNA觉醒	zhongshidnajuexing	800
+中式DNA觉醒了	zhongshidnajuexingle	800
+人生齿轮没转，链条先掉了	renshengchilunmeizhuanliantiaoxiandiaole	800
+人类惧怕时间，时间惧怕野生狗奶	renleijupashijianshijianjupayeshenggounai	800
+人类畏惧时间，时间畏惧野生狗奶	renleiweijushijianshijianweijuyeshenggounai	800
+人肉 AI	renrouai	800
+人肉AI	renrouai	800
+人，你快点摸小狗啊	rennikuaidianmoxiaogoua	800
+以为不上班，直到打开工资卡	yiweibushangbanzhidaodakaigongzika	800
+做你的Emily	zuonideemily	800
+再上97天就放假	zaishangjiuqitianjiufangjia	800
+别人高山流水，我们低山臭水	bierengaoshanliushuiwomendishanchoushui	800
+千言万语，感谢现役	qianyanwanyuganxiexianyi	800
+原来是聊天记录截图啊，那不得不信了	yuanlaishiliaotianjilujietuanabudebuxinle	800
+双鸡666	shuangjiliuliuliu	800
+反同事.skill	fantongshiskill	800
+同事.skill	tongshiskill	800
+命运高抬贵手，原来是来扇我来了	mingyungaotaiguishouyuanlaishilaishanwolaile	800
+哪位嫂子会用上iPhone的新功能	naweisaozihuiyongshangiphonedexingongneng	800
+塌房（物理）	tafangwuli	800
+她掉一滴泪，我屠一座城	tadiaoyidileiwotuyizuocheng	800
+如果全世界都指责你，我就带你去吃刘文祥	ruguoquanshijiedouzhizeniwojiudainiquchiliuwenxiang	800
+妈妈，牛来	mamaniulai	800
+宁可少挣点，也不能坏了规矩	ningkeshaozhengdianyebunenghuaileguiju	800
+安崎未满30不能淘汰	anqiweimansanlingbunengtaotai	800
+完全演我看我CP	wanquanyanwokanwocp	800
+尾款乞丐，定金王子	weikuanqigaidingjinwangzi	800
+崩崩请昌我龙kin拎	bengbengqingchangwolongkinlin	800
+已严肃品鉴，不烧心	yiyansupinjianbushaoxin	800
+开学再上97天就放假	kaixuezaishangjiuqitianjiufangjia	800
+当00后成为大师	danglinglinghouchengweidashi	800
+当00后成为大师belike	danglinglinghouchengweidashibelike	800
+心理委员，俺不得劲	xinliweiyuananbudejin	800
+心理委员，我不得劲儿	xinliweiyuanwobudejiner	800
+我Chovy	wochovy	800
+我不光是来上班的，我还想来上班	wobuguangshilaishangbandewohaixianglaishangban	800
+我不光是来主持的，我还想来主持	wobuguangshilaizhuchidewohaixianglaizhuchi	800
+我不光是来拜年的，我还想报幕	wobuguangshilaibainiandewohaixiangbaomu	800
+我不是狐狸，我是那只酱板鸭	wobushihuliwoshinazhijiangbanya	800
+我不是狐狸，我是酱板鸭	wobushihuliwoshijiangbanya	800
+我也要死吗？	woyeyaosima	800
+我们都成团了，不要看不起我们	womendouchengtuanlebuyaokanbuqiwomen	800
+我信任的，交心的，心与心的……我不认识了	woxinrendejiaoxindexinyuxindewoburenshile	800
+我刻舟求剑，厉娜	wokezhouqiujianlina	800
+我去，不早说	woqubuzaoshuo	800
+我将全职在家研究…	wojiangquanzhizaijiayanjiu	800
+我画地为牢啊，厉娜	wohuadiweilaoalina	800
+我画地为牢啊，周一	wohuadiweilaoazhouyi	800
+我画地为牢，厉娜	wohuadiweilaolina	800
+我要验牌！给我擦皮鞋	woyaoyanpaigeiwocapixie	800
+我错了，但我下次还敢	wocuoledanwoxiacihaigan	800
+手搓PPT	shoucuoppt	800
+机器人cos撒贝宁	jiqirencossabeining	800
+杀！杀！杀！	shashasha	800
+梵·醺儿	fanxuner	800
+法姆·苏尔	famusuer	800
+演我看我CP	yanwokanwocp	800
+烧 Token	shaotoken	800
+爆打0檬茶	baodalingmengcha	800
+爷们！	yemen	800
+狗，出大事了没空跟你解释	gouchudashilemeikonggennijieshi	800
+神24	shenersi	800
+神24尾焰冲击波	shenersiweiyanchongjibo	800
+穿adi办das	chuanadibandas	800
+站中间，串两边	zhanzhongjianchuanliangbian	800
+约翰·张铁牛	yuehanzhangtieniu	800
+置身A内	zhishenanei	800
+老实赚钱，很枯燥吧	laoshizhuanqianhenkuzaoba	800
+肉体还在上班，精神已经下班	routihaizaishangbanjingshenyijingxiaban	800
+能飞边飞边发MJ	nengfeibianfeibianfamj	800
+苗靖，给我倒杯水	miaojinggeiwodaobeishui	800
+英语一卷Emily你个恋爱脑	yingyuyijuanemilynigelianainao	800
+诛仙台dj	zhuxiantaidj	800
+诛仙台打DJ	zhuxiantaidadj	800
+边牧是边牧，狗是狗	bianmushibianmugoushigou	800
+边飞边发MJ	bianfeibianfamj	800
+迈克尔·杰克文	maikeerjiekewen	800
+这不是解决问题，这是无鸡之谈	zhebushijiejuewentizheshiwujizhitan	800
+这刀，是人死后补的	zhedaoshirensihoubude	800
+这是友综，不是恋综	zheshiyouzongbushilianzong	800
+随橙想，这反耳给了我一些古力	suichengxiangzhefanergeilewoyixieguli	800
+随缘就好、够花就行	suiyuanjiuhaogouhuajiuxing	800
+# 年份：未标注
+996工作制	jiujiuliugongzuozhi	800
+City不City	citybucity	800
+city不city	citybucity	800
+emo了	emole	800
+吃得苦，耐得烦	chidekunaidefan	800
+想peach	xiangpeach	800
+我emo了	woemole	800
+栓Q	shuanq	800
+栓q	shuanq	800
+熊dei	xiongdei	800
+芭比Q	babiq	800
+芭比q	babiq	800

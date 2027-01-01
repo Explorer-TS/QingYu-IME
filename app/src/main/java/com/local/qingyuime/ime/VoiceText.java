@@ -50,9 +50,24 @@ public final class VoiceText {
      * fallback so English spacing/behavior does not change unexpectedly.
      */
     public static String addSentenceEndingIfNeeded(String text, boolean englishMode) {
+        return addSentenceEndingIfNeeded(text, englishMode, new PunctuationRefiner.Options());
+    }
+
+    public static String addSentenceEndingIfNeeded(String text, boolean englishMode,
+                                                   boolean includeSymbols) {
+        PunctuationRefiner.Options options = new PunctuationRefiner.Options();
+        options.titles = includeSymbols;
+        options.colon = includeSymbols;
+        options.quotes = includeSymbols;
+        options.ellipsis = includeSymbols;
+        return addSentenceEndingIfNeeded(text, englishMode, options);
+    }
+
+    public static String addSentenceEndingIfNeeded(String text, boolean englishMode,
+                                                   PunctuationRefiner.Options options) {
         if (!hasSpokenContent(text)) return "";
         if (PunctuationRefiner.containsCjk(text)) {
-            return PunctuationRefiner.refine(text);
+            return PunctuationRefiner.refine(text, options);
         }
         if (endsWithPunctuation(text)) return text;
         return text + (englishMode ? ", " : "，");
@@ -153,6 +168,29 @@ public final class VoiceText {
             char c = text.charAt(end - 1);
             if (c == ' ' || c == '\t' || c == '，' || c == '。'
                     || c == ',' || c == '.' || c == '．') {
+                end--;
+            } else {
+                break;
+            }
+        }
+        return text.substring(0, end);
+    }
+
+    /**
+     * Removes sentence-ending punctuation emitted by an ASR model when the
+     * per-voice punctuation toggle is off. Internal punctuation and words are
+     * preserved.
+     */
+    public static String stripTrailingPunctuation(String text) {
+        if (text == null || text.isEmpty()) return "";
+        int end = text.length();
+        while (end > 0) {
+            char c = text.charAt(end - 1);
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r'
+                    || c == '，' || c == '。' || c == '？' || c == '！'
+                    || c == '、' || c == '；' || c == '：'
+                    || c == ',' || c == '.' || c == '?' || c == '!'
+                    || c == ';' || c == ':' || c == '…' || c == '．') {
                 end--;
             } else {
                 break;
